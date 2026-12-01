@@ -19,6 +19,7 @@ import {
   materializeIncomes,
   monthSummary,
   reserveBalance,
+  openingBalance,
 } from './finance';
 import { emptyData, type Bill, type Card, type Expense, type FinanceData } from './types';
 
@@ -357,5 +358,52 @@ describe('reserva', () => {
     expect(s.reserveOut).toBe(10000);
     expect(s.outflows).toBe(0);
     expect(s.balance).toBe(-40000);
+  });
+});
+
+describe('saldo atual x previsto', () => {
+  const base = (): FinanceData => ({
+    ...emptyData(),
+    cards: [card()],
+    incomeSources: [{ id: 's1', createdAt: '', name: 'Salário', responsible: 'igor', sortOrder: 0, active: true }],
+    incomes: [{ id: 'i1', createdAt: '', sourceId: 's1', month: '2026-12', amountCents: 1000000, receivedDate: null }],
+    bills: [bill({ startMonth: '2026-12' })],
+    billVersions: [{ id: 'v1', createdAt: '', billId: 'b1', fromMonth: '2026-12', amountCents: 300000, dueDay: 10 }],
+    installments: [{ id: 'n1', createdAt: '', expenseId: 'e1', cardId: 'c1', number: 1, total: 1, amountCents: 50000, invoiceMonth: '2026-12' }],
+  });
+  it('no início do mês, nada recebido nem pago: saldo atual zerado e previsto já descontado', () => {
+    const s = monthSummary(base(), '2026-12', '2026-12-01');
+    expect(s.actualBalance).toBe(0);
+    expect(s.balance).toBe(650000);
+    expect(s.incomePending).toBe(1000000);
+    expect(s.fixedPending).toBe(300000);
+    expect(s.creditPending).toBe(50000);
+  });
+  it('receita recebida e contas pagas entram no saldo atual', () => {
+    const d = base();
+    d.incomes[0].receivedDate = '2026-12-05';
+    d.billOccurrences = [{ id: 'o1', createdAt: '', billId: 'b1', month: '2026-12', amountCents: null, dueDay: null, paidAt: '2026-12-06', paidAmountCents: 300000, paidViaInvoice: false }];
+    let s = monthSummary(d, '2026-12', '2026-12-06');
+    expect(s.actualBalance).toBe(700000);
+    d.invoicePayments = [{ id: 'p1', createdAt: '', cardId: 'c1', month: '2026-12', amountCents: 50000, paidAt: '2026-12-10' }];
+    s = monthSummary(d, '2026-12', '2026-12-10');
+    expect(s.actualBalance).toBe(650000);
+    expect(s.actualBalance).toBe(s.balance);
+  });
+});
+
+describe('saldo de abertura', () => {
+  it('a sobra dos meses anteriores continua na conta', () => {
+    const d: FinanceData = {
+      ...emptyData(),
+      incomeSources: [{ id: 's1', createdAt: '', name: 'Salário', responsible: 'igor', sortOrder: 0, active: true }],
+      incomes: [
+        { id: 'i1', createdAt: '', sourceId: 's1', month: '2026-10', amountCents: 100000, receivedDate: null },
+        { id: 'i2', createdAt: '', sourceId: 's1', month: '2026-11', amountCents: 100000, receivedDate: null },
+      ],
+      expenses: [expense({ method: 'pix', cardId: null, installments: 1, amountCents: 30000, date: '2026-11-10' })],
+    };
+    expect(openingBalance(d, '2026-10', '2026-12-01')).toBe(0);
+    expect(openingBalance(d, '2026-12', '2026-12-01')).toBe(170000);
   });
 });

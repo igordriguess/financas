@@ -353,9 +353,22 @@ export interface MonthSummary {
   reserveIn: number;
   /** Retirado da reserva para o saldo do mês. */
   reserveOut: number;
-  /** Receitas − saídas − guardado na reserva + retirado da reserva. */
+  /** Receitas − saídas − guardado na reserva + retirado da reserva (previsto: tudo recebido e pago). */
   balance: number;
   committedPct: number;
+  /** Receitas marcadas como recebidas no mês. */
+  incomeReceived: number;
+  /** Receitas do mês ainda não recebidas. */
+  incomePending: number;
+  /** Faturas do mês já pagas (inclui contas do cartão pagas individualmente). */
+  creditPaid: number;
+  /** Faturas do mês ainda não pagas. */
+  creditPending: number;
+  /**
+   * Saldo real até agora: só o que já entrou (receitas recebidas) menos o que já saiu
+   * (contas pagas, gastos à vista, faturas pagas e movimentos da reserva).
+   */
+  actualBalance: number;
 }
 
 export function monthSummary(d: FinanceData, m: Month, today = todayISO()): MonthSummary {
@@ -375,6 +388,17 @@ export function monthSummary(d: FinanceData, m: Month, today = todayISO()): Mont
   const reserve = d.reserveEntries.filter((r) => r.source === 'balance' && monthOf(r.date) === m);
   const reserveIn = sum(reserve.filter((r) => r.amountCents > 0).map((r) => r.amountCents));
   const reserveOut = -sum(reserve.filter((r) => r.amountCents < 0).map((r) => r.amountCents));
+  // Receita pontual (dinheiro extra) já entra como recebida.
+  const incomeReceived = sum(inc.filter((l) => !!l.record?.receivedDate || !!l.source.oneOffMonth).map((l) => l.amountCents));
+  const cardIds = new Set([...d.installments.filter((i) => i.invoiceMonth === m).map((i) => i.cardId), ...cardBills.map((b) => b.bill.cardId!)]);
+  let creditPaid = 0;
+  for (const id of cardIds) {
+    const card = d.cards.find((c) => c.id === id);
+    const total = invoiceTotal(d, id, m);
+    if (card && invoicePaidInfo(d, card, m).paid) creditPaid += total;
+    else creditPaid += sum(cardBills.filter((b) => b.bill.cardId === id && b.paid).map((b) => b.amountCents));
+  }
+  const actualBalance = incomeReceived - fixedPaid - cashSpent - creditPaid - reserveIn + reserveOut;
   return {
     month: m,
     income,
@@ -392,7 +416,24 @@ export function monthSummary(d: FinanceData, m: Month, today = todayISO()): Mont
     reserveOut,
     balance: income - outflows - reserveIn + reserveOut,
     committedPct: income > 0 ? Math.round((outflows / income) * 100) : 0,
+    incomeReceived,
+    incomePending: income - incomeReceived,
+    creditPaid,
+    creditPending: creditInvoices - creditPaid,
+    actualBalance,
   };
+}
+
+/**
+ * Saldo que ficou na conta ao fim dos meses anteriores (soma dos saldos de cada mês,
+ * desde o primeiro mês com receita registrada). Meses passados são tratados como fechados.
+ */
+export function openingBalance(d: FinanceData, m: Month, today = todayISO()): number {
+  const first = d.incomes.map((i) => i.month).sort()[0];
+  if (!first || first >= m) return 0;
+  let total = 0;
+  for (let x = first; x < m; x = addMonths(x, 1)) total += monthSummary(d, x, today).balance;
+  return total;
 }
 
 /** Parcelas de crédito em faturas posteriores ao mês informado. */

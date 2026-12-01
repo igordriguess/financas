@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { CheckCircle2, CircleDashed, Info, Pencil, Plus, PowerOff, Repeat, Sparkles, Trash2, Wallet } from 'lucide-react';
+import { Check, CheckCircle2, CircleDashed, Info, Pencil, Plus, PowerOff, Repeat, Sparkles, Trash2, Wallet } from 'lucide-react';
 import { useStore } from '../store/useStore';
 import { incomeLines, type IncomeLine } from '../domain/finance';
 import { PEOPLE, PERSON_LABEL, type IncomeSource, type Person } from '../domain/types';
@@ -15,6 +15,20 @@ export function IncomesPage() {
   const [sourceForm, setSourceForm] = useState<{ open: boolean; source?: IncomeSource }>({ open: false });
   const lines = useMemo(() => incomeLines(data, month), [data, month]);
   const total = lines.reduce((a, l) => a + l.amountCents, 0);
+  const received = lines.filter(isReceived).reduce((a, l) => a + l.amountCents, 0);
+  const setIncome = useStore((s) => s.setIncome);
+  const [toggling, setToggling] = useState<string | null>(null);
+  async function toggleReceived(l: IncomeLine) {
+    setToggling(l.source.id);
+    try {
+      const date = monthOf(todayISO()) === month ? todayISO() : dateInMonth(month, 5);
+      await setIncome(l.source.id, month, l.amountCents, isReceived(l) ? null : date);
+    } catch {
+      /* toast */
+    } finally {
+      setToggling(null);
+    }
+  }
   const inactive = data.incomeSources.filter((s) => !s.active && !s.oneOffMonth);
 
   return (
@@ -24,7 +38,20 @@ export function IncomesPage() {
       <Card className="mt-5 p-5 md:p-6">
         <p className="text-[13px] text-slate-500">Total de receitas · {monthLabel(month)}</p>
         <Money cents={total} tone="income" className="text-[28px] font-bold" />
-        {lines.some((l) => l.projected) && <p className="mt-1 text-[12px] text-slate-500">Valores “previstos” seguem o último valor lançado. Toque para confirmar ou alterar.</p>}
+        {lines.length > 0 && (
+          <div className="mt-3 grid grid-cols-2 gap-2.5 text-[13px]">
+            <div className="rounded-2xl bg-income-soft/70 p-3 dark:bg-green-500/10">
+              <span className="block text-slate-600 dark:text-slate-300">Recebido</span>
+              <span className="block font-semibold tabular-nums text-income">{brl(received)}</span>
+            </div>
+            <div className="rounded-2xl bg-slate-50 p-3 dark:bg-ink-900">
+              <span className="block text-slate-600 dark:text-slate-300">Falta receber</span>
+              <span className="block font-semibold tabular-nums text-slate-900 dark:text-white">{brl(total - received)}</span>
+            </div>
+          </div>
+        )}
+        {lines.some((l) => l.projected) && <p className="mt-2 text-[12px] text-slate-500">Valores “previstos” seguem o último valor lançado. Toque para confirmar ou alterar.</p>}
+        {lines.some((l) => !isReceived(l) && !l.missing) && <p className="mt-2 text-[12px] text-slate-500">Toque no ✓ quando o dinheiro cair na conta — só então ele entra no saldo atual.</p>}
       </Card>
 
       <SectionTitle>Fontes de receita</SectionTitle>
@@ -33,30 +60,46 @@ export function IncomesPage() {
           <EmptyState icon={Wallet} title="Nenhuma receita" text="Cadastre os pagamentos de Igor e Carol." action={<Button onClick={() => setSourceForm({ open: true })}>Nova receita</Button>} />
         ) : (
           lines.map((l, i) => (
-            <div key={l.source.id} className={cx(i > 0 && 'border-t border-slate-100 dark:border-ink-700')}>
-              <ListRow
-                onClick={() => setEditing(l)}
-                left={
-                  <span className={cx('flex h-10 w-10 items-center justify-center rounded-2xl', l.record?.receivedDate ? 'bg-income-soft text-income dark:bg-green-500/15' : 'bg-slate-100 text-slate-400 dark:bg-ink-700')}>
-                    {l.record?.receivedDate ? <CheckCircle2 size={20} /> : <CircleDashed size={20} />}
-                  </span>
-                }
-                title={l.source.name}
-                subtitle={
-                  <>
-                    <PersonTag who={l.source.responsible} /> ·{' '}
-                    {l.missing ? 'sem valor registrado' : l.record?.receivedDate ? `recebido em ${fmtDate(l.record.receivedDate)}` : l.projected ? 'previsto' : 'a receber'}
-                  </>
-                }
-                right={
-                  <div className="flex flex-col items-end gap-0.5">
-                    <Money cents={l.amountCents} className="text-[15px] font-semibold text-slate-900 dark:text-white" />
-                    {l.projected && <Badge tone="amber">previsto</Badge>}
-                    {l.source.oneOffMonth && <Badge tone="green">dinheiro extra</Badge>}
-                    {!l.source.active && <Badge>inativa</Badge>}
-                  </div>
-                }
-              />
+            <div key={l.source.id} className={cx('flex items-center', i > 0 && 'border-t border-slate-100 dark:border-ink-700')}>
+              <div className="min-w-0 flex-1">
+                <ListRow
+                  onClick={() => setEditing(l)}
+                  left={
+                    <span className={cx('flex h-10 w-10 items-center justify-center rounded-2xl', isReceived(l) ? 'bg-income-soft text-income dark:bg-green-500/15' : 'bg-slate-100 text-slate-400 dark:bg-ink-700')}>
+                      {isReceived(l) ? <CheckCircle2 size={20} /> : <CircleDashed size={20} />}
+                    </span>
+                  }
+                  title={l.source.name}
+                  subtitle={
+                    <>
+                      <PersonTag who={l.source.responsible} /> ·{' '}
+                      {l.missing ? 'sem valor registrado' : l.record?.receivedDate ? `recebido em ${fmtDate(l.record.receivedDate)}` : l.projected ? 'previsto' : 'a receber'}
+                    </>
+                  }
+                  right={
+                    <div className="flex flex-col items-end gap-0.5">
+                      <Money cents={l.amountCents} className="text-[15px] font-semibold text-slate-900 dark:text-white" />
+                      {l.projected && <Badge tone="amber">previsto</Badge>}
+                      {l.source.oneOffMonth && <Badge tone="green">dinheiro extra</Badge>}
+                      {!l.source.active && <Badge>inativa</Badge>}
+                    </div>
+                  }
+                />
+              </div>
+              {!l.source.oneOffMonth && !l.missing && (
+                <button
+                  onClick={() => void toggleReceived(l)}
+                  disabled={toggling === l.source.id}
+                  aria-label={isReceived(l) ? `Desmarcar ${l.source.name} como recebida` : `Marcar ${l.source.name} como recebida`}
+                  aria-pressed={isReceived(l)}
+                  className={cx(
+                    'mr-4 flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition press:scale-90 disabled:opacity-50 md:mr-5',
+                    isReceived(l) ? 'bg-income text-white' : 'bg-slate-100 text-slate-500 hover:bg-income-soft hover:text-income dark:bg-ink-700',
+                  )}
+                >
+                  <Check size={18} />
+                </button>
+              )}
             </div>
           ))
         )}
@@ -90,6 +133,9 @@ export function IncomesPage() {
     </div>
   );
 }
+
+/** Recebida: data de recebimento registrada, ou dinheiro extra (já entra como recebido). */
+const isReceived = (l: IncomeLine) => !!l.record?.receivedDate || !!l.source.oneOffMonth;
 
 function HistoryTable() {
   const data = useStore((s) => s.data);
@@ -131,8 +177,6 @@ function IncomeSheet({ line, onClose, onEditSource }: { line: IncomeLine | null;
   const [busy, setBusy] = useState(false);
   const [f, setF] = useResetOnOpen(!!line, () => ({
     amount: line?.amountCents ?? 0,
-    received: !!line?.record?.receivedDate || !!line?.source.oneOffMonth,
-    date: line?.record?.receivedDate ?? dateInMonth(month, 5),
   }));
   if (!line) return null;
   const laterRecords = data.incomes.filter((i) => i.sourceId === line.source.id && cmpMonth(i.month, month) > 0).length;
@@ -140,7 +184,8 @@ function IncomeSheet({ line, onClose, onEditSource }: { line: IncomeLine | null;
   async function save() {
     setBusy(true);
     try {
-      await setIncome(line!.source.id, month, f.amount, f.received ? f.date : null);
+      // Recebido/a receber é marcado só pelo ✓ da lista: aqui o estado atual é mantido.
+      await setIncome(line!.source.id, month, f.amount, line!.record?.receivedDate ?? null);
       onClose();
     } catch {
       /* toast */
@@ -153,29 +198,14 @@ function IncomeSheet({ line, onClose, onEditSource }: { line: IncomeLine | null;
     <Sheet open onClose={onClose} title={line.source.name} footer={<Button size="lg" className="w-full" loading={busy} onClick={save}>Salvar {monthLabel(month)}</Button>}>
       <div className="space-y-4">
         <div className="rounded-3xl bg-slate-50 py-5 dark:bg-ink-900">
-          <p className="mb-1 text-center text-[13px] text-slate-500">Valor recebido em {monthLabel(month)}</p>
+          <p className="mb-1 text-center text-[13px] text-slate-500">Valor de {monthLabel(month)}</p>
           <MoneyInput big autoFocus value={f.amount} onChange={(amount) => setF({ ...f, amount })} />
         </div>
-        {!line.source.oneOffMonth && (
-          <Segmented
-            value={f.received ? 'yes' : 'no'}
-            onChange={(v) => setF({ ...f, received: v === 'yes' })}
-            options={[
-              { value: 'no', label: 'A receber' },
-              { value: 'yes', label: 'Recebido' },
-            ]}
-          />
-        )}
-        {f.received && (
-          <Field label="Data do recebimento">
-            <Input type="date" value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} />
-          </Field>
-        )}
         <p className="rounded-2xl bg-brand-50 p-3 text-[13px] text-brand-700 dark:bg-brand-500/10 dark:text-brand-100">
           {line.source.oneOffMonth ? `Dinheiro extra: entra só em ${monthLabel(month)} e não se repete nos meses seguintes.` : <>O valor vale para {monthLabel(month)} e passa a ser a referência dos meses seguintes{laterRecords ? ` (exceto ${laterRecords} mês(es) futuros já registrados)` : ''}. Meses anteriores não mudam.</>}
         </p>
         <Button variant="ghost" icon={Pencil} className="w-full" onClick={() => onEditSource(line.source)}>
-          {line.source.oneOffMonth ? 'Editar descrição, quem recebeu ou excluir' : 'Editar nome e responsável'}
+          Editar
         </Button>
       </div>
     </Sheet>

@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ArrowDownRight, ArrowUpRight, Calendar1, CalendarClock, CalendarRange, Check, CreditCard, Gift, Info, PiggyBank, Receipt, TrendingUp, Wallet } from 'lucide-react';
 import { useStore } from '../store/useStore';
-import { benefitBalance, billLines, creditUsage, dailyAllowance, forecast, futureInstallments, monthSummary, reserveBalance } from '../domain/finance';
+import { benefitBalance, billLines, creditUsage, dailyAllowance, forecast, futureInstallments, monthSummary, openingBalance, reserveBalance } from '../domain/finance';
 import { PAYMENT_LABEL, PERSON_LABEL } from '../domain/types';
 import { brl } from '../lib/money';
 import { useGreeting } from '../lib/greeting';
@@ -34,8 +34,14 @@ export function DashboardPage() {
   const catById = useMemo(() => new Map(data.categories.map((c) => [c.id, c])), [data.categories]);
   const cardById = useMemo(() => new Map(data.cards.map((c) => [c.id, c])), [data.cards]);
   const isCurrent = month === currentMonth();
+  /** Sobra dos meses anteriores que continua na conta. */
+  const opening = useMemo(() => (isCurrent ? openingBalance(data, month) : 0), [data, month, isCurrent]);
+  /** No mês atual o saldo principal é o real (sobra anterior + recebido − pago); nos demais, o saldo do mês. */
+  const mainBalance = isCurrent ? opening + s.actualBalance : s.balance;
+  const projected = opening + s.balance;
+  const toPay = s.fixedPending + s.creditPending;
   const nextMonthFloor = useStore((st) => st.nextMonthFloorCents);
-  const daily = dailyAllowance(s.balance, next.projectedBalance, nextMonthFloor);
+  const daily = dailyAllowance(projected, next.projectedBalance, nextMonthFloor);
   const dailyTotal = daily.debitPerDay + daily.creditPerDay;
   const weeklyTotal = daily.debitPerWeek + daily.creditPerWeek;
   const [period, setPeriod] = useState<'day' | 'week'>('day');
@@ -59,10 +65,35 @@ export function DashboardPage() {
         <MonthSwitcher onBrand className="mt-4" />
 
         <div className="mt-5 flex items-center justify-between gap-2">
-          <span className="text-[13px] font-medium text-white/80">Saldo do mês {isCurrent ? '' : `· ${monthLabel(month)}`}</span>
-          {s.incomeHasProjection && <span className="rounded-full bg-white/15 px-2 py-0.5 text-[11px] font-semibold">receita prevista</span>}
+          <span className="text-[13px] font-medium text-white/80">{isCurrent ? 'Saldo atual' : `Saldo do mês · ${monthLabel(month)}`}</span>
+          {!isCurrent && s.incomeHasProjection && <span className="rounded-full bg-white/15 px-2 py-0.5 text-[11px] font-semibold">receita prevista</span>}
         </div>
-        <p className={cx('mt-0.5 break-words text-[40px] font-bold leading-tight tracking-tight tabular-nums', s.balance < 0 && 'text-red-200')}>{brl(s.balance)}</p>
+        <p className={cx('mt-0.5 break-words text-[40px] font-bold leading-tight tracking-tight tabular-nums', mainBalance < 0 && 'text-red-200')}>{brl(mainBalance)}</p>
+
+        {isCurrent && (
+          <div className="mt-3 rounded-2xl bg-white/[0.13] p-3 ring-1 ring-white/15">
+            <span className="flex items-center gap-1.5 text-[12px] font-medium text-white/80">
+              <CalendarClock size={14} /> Previsto após receber e pagar as contas
+            </span>
+            <span className={cx('mt-0.5 block break-words text-[22px] font-bold tabular-nums', projected < 0 && 'text-red-200')}>{brl(projected)}</span>
+            {(s.incomePending > 0 || toPay > 0) && (
+              <div className="mt-2 space-y-1 text-[12px] text-white/85">
+                {s.incomePending > 0 && (
+                  <Link to="/receitas" className="flex justify-between gap-3">
+                    <span>Falta receber</span>
+                    <span className="font-semibold tabular-nums">{brl(s.incomePending)}</span>
+                  </Link>
+                )}
+                {toPay > 0 && (
+                  <Link to="/contas" className="flex justify-between gap-3">
+                    <span>Falta pagar (contas e faturas)</span>
+                    <span className="font-semibold tabular-nums">{brl(toPay)}</span>
+                  </Link>
+                )}
+              </div>
+            )}
+          </div>
+        )}
 
         <div className="mt-3">
           <div className="mb-1.5 flex justify-between text-[12px] font-medium text-white/85">
