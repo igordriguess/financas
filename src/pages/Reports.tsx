@@ -5,7 +5,7 @@ import { billLines, byResponsible, groupSum, incomeLines, monthSummary, spending
 import { PAYMENT_LABEL, PERSON_LABEL, RESPONSIBLES, type PaymentMethod } from '../domain/types';
 import { brl, brlCompact, pct } from '../lib/money';
 import { addMonths, fmtDate, monthLabel, monthOf, monthShort, type Month } from '../lib/months';
-import { Card, ListRow, Money, MonthSwitcher, PageHeader, SectionTitle, cx, span5 } from '../components/ui';
+import { Card, ListRow, Money, MonthSwitcher, PageHeader, SectionTitle, cx } from '../components/ui';
 import { CategoryIcon } from '../components/icons';
 import { OptionTile } from '../components/filters';
 import { PersonAvatar, RESPONSIBLE_COLOR } from '../components/people';
@@ -75,7 +75,7 @@ export function ReportsPage() {
   const month = storeMonth < REPORTS_START ? REPORTS_START : storeMonth;
   const dark = useIsDark();
   const c = dark ? VIZ.dark : VIZ.light;
-  const [detail, setDetail] = useState<'incomes' | 'bills' | 'credit' | 'installments' | 'benefit'>('credit');
+  const [detail, setDetail] = useState<'incomes' | 'bills' | 'cash' | 'credit' | 'installments' | 'benefit'>('credit');
 
   const series = useMemo(
     () =>
@@ -221,17 +221,18 @@ export function ReportsPage() {
       </Card>
 
       <SectionTitle>Detalhes do mês</SectionTitle>
-      <div className="grid grid-cols-6 gap-2 md:grid-cols-5" role="group" aria-label="Detalhes do mês">
+      <div className="grid grid-cols-6 gap-2" role="group" aria-label="Detalhes do mês">
         {(
           [
             ['incomes', 'Receitas'],
             ['bills', 'Contas'],
+            ['cash', 'Débito e Pix'],
             ['credit', 'Crédito à vista'],
             ['installments', 'Parcelas'],
             ['benefit', 'Benefícios'],
           ] as [typeof detail, string][]
-        ).map(([v, l], i) => (
-          <OptionTile key={v} className={cx(span5(i), 'md:col-span-1')} active={detail === v} onClick={() => setDetail(v)}>
+        ).map(([v, l]) => (
+          <OptionTile key={v} className="col-span-2 md:col-span-1" active={detail === v} onClick={() => setDetail(v)}>
             {l}
           </OptionTile>
         ))}
@@ -253,6 +254,10 @@ function DetailList({ kind, catById, cardById }: { kind: string; catById: Map<st
   if (kind === 'incomes')
     for (const l of incomeLines(data, month)) if (l.record?.receivedDate) rows.push({ key: l.source.id, title: l.source.name, sub: `Recebida em ${fmtDate(l.record.receivedDate)}`, value: l.amountCents });
   if (kind === 'bills') for (const l of billLines(data, month)) rows.push({ key: l.bill.id, title: l.bill.name, sub: `${l.paid ? 'paga' : 'pendente'} · vence ${fmtDate(l.dueDate)}`, value: l.amountCents, cat: l.bill.categoryId });
+  // Débito e Pix: gastos pagos na hora com o dinheiro da conta.
+  if (kind === 'cash')
+    for (const e of data.expenses.filter((x) => (x.method === 'debit' || x.method === 'pix') && monthOf(x.date) === month).sort((a, b) => b.date.localeCompare(a.date)))
+      rows.push({ key: e.id, title: e.description || catById.get(e.categoryId)?.name || 'Compra', sub: `${fmtDate(e.date)} · ${PAYMENT_LABEL[e.method]}`, value: e.amountCents, cat: e.categoryId, onClick: () => openExpense(e.id) });
   if (kind === 'credit')
     // Crédito: só compras à vista (1x); as parceladas aparecem em Parcelas.
     for (const e of data.expenses.filter((x) => x.method === 'credit' && x.installments <= 1 && monthOf(x.date) === month).sort((a, b) => b.date.localeCompare(a.date)))
