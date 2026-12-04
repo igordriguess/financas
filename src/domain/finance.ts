@@ -684,6 +684,8 @@ export interface SpendingBases {
   debit: number;
   /** Base do crédito (antes do piso): saldo atual antes do pagamento; saldo projetado do mês seguinte depois dele. */
   nextProjected: number;
+  /** Antes do pagamento débito e crédito saem do mesmo saldo: os valores não se somam. */
+  shared: boolean;
 }
 
 /**
@@ -699,9 +701,9 @@ export function spendingBases(d: FinanceData, today = todayISO()): SpendingBases
   const s = monthSummary(d, m, today);
   if (isBeforePayday(today)) {
     const saldoAtual = opening + s.actualBalance;
-    return { debit: saldoAtual, nextProjected: saldoAtual };
+    return { debit: saldoAtual, nextProjected: saldoAtual, shared: true };
   }
-  return { debit: opening + s.balance, nextProjected: forecast(d, addMonths(m, 1), today).projectedBalance };
+  return { debit: opening + s.balance, nextProjected: forecast(d, addMonths(m, 1), today).projectedBalance, shared: false };
 }
 
 /**

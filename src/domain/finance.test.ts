@@ -459,10 +459,12 @@ describe('pode gastar antes e depois do pagamento', () => {
     // sobra de novembro (10.000 − 3.000) menos o pix de dezembro; receita e contas de dezembro ainda não entram
     expect(b.debit).toBe(700000 - 20000);
     expect(b.nextProjected).toBe(700000 - 20000);
+    expect(b.shared).toBe(true);
   });
   it('a partir do dia 5: débito usa o previsto do mês e crédito a sobra do mês seguinte', () => {
     const b = spendingBases(data(), '2026-12-05');
     expect(b.debit).toBe(700000 + 1000000 - 300000 - 20000);
     expect(b.nextProjected).toBe(1000000 - 300000);
+    expect(b.shared).toBe(false);
   });
 });

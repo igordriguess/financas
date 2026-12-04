@@ -43,8 +43,9 @@ export function DashboardPage() {
   /** Até o dia do pagamento, o "Pode gastar" continua no ciclo anterior. */
   const bases = useMemo(() => spendingBases(data), [data]);
   const daily = dailyAllowance(bases.debit, bases.nextProjected, nextMonthFloor);
-  const dailyTotal = daily.debitPerDay + daily.creditPerDay;
-  const weeklyTotal = daily.debitPerWeek + daily.creditPerWeek;
+  /** Antes do pagamento é um saldo só: o total é o próprio saldo, sem somar débito e crédito. */
+  const dailyTotal = bases.shared ? Math.max(daily.debitPerDay, daily.creditPerDay) : daily.debitPerDay + daily.creditPerDay;
+  const weeklyTotal = bases.shared ? Math.max(daily.debitPerWeek, daily.creditPerWeek) : daily.debitPerWeek + daily.creditPerWeek;
   const [period, setPeriod] = useState<'day' | 'week'>('day');
   const isDay = period === 'day';
   const tone = s.committedPct >= 100 ? 'red' : s.committedPct >= 85 ? 'amber' : 'green';
@@ -152,6 +153,9 @@ export function DashboardPage() {
                 value={isDay ? daily.creditPerDay : daily.creditPerWeek}
               />
             </div>
+            {bases.shared && (
+              <p className="mt-2 text-[12px] text-slate-500 dark:text-slate-400">Até o pagamento, débito e crédito saem do mesmo saldo: os valores não se somam.</p>
+            )}
           </div>
         )}
         <div className="grid grid-cols-3 gap-2 px-4 py-3 text-[12px]">
