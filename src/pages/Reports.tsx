@@ -226,7 +226,7 @@ export function ReportsPage() {
           [
             ['incomes', 'Receitas'],
             ['bills', 'Contas'],
-            ['credit', 'Crédito'],
+            ['credit', 'Crédito à vista'],
             ['installments', 'Parcelas'],
             ['benefit', 'Benefícios'],
           ] as [typeof detail, string][]
