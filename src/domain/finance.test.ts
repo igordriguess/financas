@@ -383,7 +383,7 @@ describe('reserva', () => {
   const entry = (amountCents: number, source: 'balance' | 'other', date = '2026-11-06') => ({ id: `r${amountCents}${source}`, createdAt: '', date, amountCents, source, note: '' });
   it('saldo da reserva soma entradas e saídas', () => {
     const d: FinanceData = { ...emptyData(), reserveEntries: [entry(641200, 'other'), entry(50000, 'balance'), entry(-20000, 'other')] };
-    expect(reserveBalance(d)).toBe(671200);
+    expect(reserveBalance(d, undefined, '2026-12-04')).toBe(671200);
   });
   it('só movimentos do saldo do mês mexem no saldo do mês', () => {
     const d: FinanceData = { ...emptyData(), reserveEntries: [entry(641200, 'other'), entry(50000, 'balance'), entry(-10000, 'balance'), entry(30000, 'balance', '2026-10-05')] };
@@ -507,10 +507,43 @@ describe('saldo da reserva por mês', () => {
         { id: 'r2', createdAt: '', date: '2026-11-05', amountCents: -30000, source: 'balance', note: '' },
       ],
     } as FinanceData;
-    expect(reserveBalance(d, '2026-08')).toBe(0);
-    expect(reserveBalance(d, '2026-09')).toBe(100000);
-    expect(reserveBalance(d, '2026-10')).toBe(100000);
-    expect(reserveBalance(d, '2026-11')).toBe(70000);
-    expect(reserveBalance(d)).toBe(70000);
+    const t = '2026-12-04';
+    expect(reserveBalance(d, '2026-08', t)).toBe(0);
+    expect(reserveBalance(d, '2026-09', t)).toBe(100000);
+    expect(reserveBalance(d, '2026-10', t)).toBe(100000);
+    expect(reserveBalance(d, '2026-11', t)).toBe(70000);
+    expect(reserveBalance(d, undefined, t)).toBe(70000);
+  });
+});
+
+describe('reserva com data futura', () => {
+  const d = (): FinanceData =>
+    ({
+      ...emptyData(),
+      reserveEntries: [
+        { id: 'r1', createdAt: '', date: '2026-11-10', amountCents: 100000, source: 'other', note: '' },
+        { id: 'r2', createdAt: '', date: '2026-12-20', amountCents: 50000, source: 'other', note: '' },
+        { id: 'r3', createdAt: '', date: '2027-01-15', amountCents: 20000, source: 'other', note: '' },
+      ],
+    }) as FinanceData;
+  it('só conta a partir da data do movimento', () => {
+    expect(reserveBalance(d(), undefined, '2026-12-04')).toBe(100000);
+    expect(reserveBalance(d(), '2026-12', '2026-12-04')).toBe(100000);
+    expect(reserveBalance(d(), undefined, '2026-12-20')).toBe(150000);
+  });
+  it('meses futuros já mostram os valores agendados até o fim do mês', () => {
+    expect(reserveBalance(d(), '2027-01', '2026-12-04')).toBe(170000);
+  });
+});
+
+describe('reserva agendada no saldo do mês', () => {
+  it('o saldo atual só muda na data do movimento; o previsto já considera', () => {
+    const d: FinanceData = {
+      ...emptyData(),
+      reserveEntries: [{ id: 'r1', createdAt: '', date: '2026-12-20', amountCents: 50000, source: 'balance', note: '' }],
+    } as FinanceData;
+    expect(monthSummary(d, '2026-12', '2026-12-04').actualBalance).toBe(0);
+    expect(monthSummary(d, '2026-12', '2026-12-04').balance).toBe(-50000);
+    expect(monthSummary(d, '2026-12', '2026-12-20').actualBalance).toBe(-50000);
   });
 });

@@ -26,6 +26,7 @@ import {
   type IncomeSource,
   type Installment,
   type PaymentMethod,
+  type ReserveEntry,
   type Responsible,
 } from './types';
 
@@ -453,7 +454,9 @@ export function monthSummary(d: FinanceData, m: Month, today = todayISO()): Mont
     if (card && invoicePaidInfo(d, card, m).paid) creditPaid += total;
     else creditPaid += sum(cardBills.filter((b) => b.bill.cardId === id && b.paid).map((b) => b.amountCents));
   }
-  const actualBalance = incomeReceived - fixedPaid - cashSpent - creditPaid - reserveIn + reserveOut;
+  // No saldo real, o movimento da reserva só conta a partir da data dele.
+  const reserveNow = sum(reserve.filter((r) => r.date <= today).map((r) => r.amountCents));
+  const actualBalance = incomeReceived - fixedPaid - cashSpent - creditPaid - reserveNow;
   return {
     month: m,
     income,
@@ -649,10 +652,19 @@ export function validateExpense(e: Pick<Expense, 'amountCents' | 'date' | 'metho
 /* ───────────────────────────── Reserva ───────────────────────────── */
 
 /** Saldo da reserva: soma de tudo que foi guardado menos o que foi retirado. */
-/** Saldo da reserva. Com `upTo`, o saldo no fim daquele mês: o que sobrou continua para os meses seguintes. */
-export function reserveBalance(d: FinanceData, upTo?: Month): number {
-  return sum(d.reserveEntries.filter((r) => !upTo || monthOf(r.date) <= upTo).map((r) => r.amountCents));
+/**
+ * Saldo da reserva. Um movimento só conta a partir da data dele (data futura = agendado).
+ * Sem `upTo`: saldo de hoje. Com `upTo`: saldo no fim daquele mês, que continua para os meses seguintes;
+ * no mês atual vale o saldo de hoje, e em meses futuros entram os movimentos agendados até o fim do mês.
+ */
+export function reserveBalance(d: FinanceData, upTo?: Month, today = todayISO()): number {
+  const cm = monthOf(today);
+  const counts = (r: ReserveEntry) => (upTo && upTo !== cm ? monthOf(r.date) <= upTo && (upTo > cm || r.date <= today) : r.date <= today);
+  return sum(d.reserveEntries.filter(counts).map((r) => r.amountCents));
 }
+
+/** Movimento com data futura: ainda não entrou (ou saiu) da reserva. */
+export const isScheduledReserve = (r: ReserveEntry, today = todayISO()) => r.date > today;
 
 /* ───────────────────────────── Gasto diário ───────────────────────────── */
 

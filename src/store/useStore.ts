@@ -801,7 +801,8 @@ export const useStore = create<State>((set, get) => {
       if (!cur) return;
       if (amountCents <= 0) return get().toast('Informe um valor maior que zero', 'error');
       const signed = cur.amountCents > 0 ? amountCents : -amountCents;
-      if (reserveBalance(d) - cur.amountCents + signed < 0) return get().toast('Com esse valor o saldo da reserva ficaria negativo', 'error');
+      const edited = { ...d, reserveEntries: d.reserveEntries.map((r) => (r.id === id ? { ...r, amountCents: signed } : r)) };
+      if (reserveBalance(edited) < 0) return get().toast('Com esse valor o saldo da reserva ficaria negativo', 'error');
       await commit({ upsert: { reserveEntries: rows([{ ...cur, amountCents: signed, note: note.trim() }]) } }, 'Movimento atualizado');
     },
     async deleteReserveEntry(id) {

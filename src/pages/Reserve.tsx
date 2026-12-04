@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { ArrowDownToLine, ArrowUpFromLine, PiggyBank, Trash2 } from 'lucide-react';
 import { useStore } from '../store/useStore';
-import { monthSummary, reserveBalance } from '../domain/finance';
+import { isScheduledReserve, monthSummary, reserveBalance } from '../domain/finance';
 import type { ReserveEntry, ReserveSource } from '../domain/types';
 import { brl } from '../lib/money';
 import { fmtDate, monthLabel, monthOf, todayISO } from '../lib/months';
@@ -86,7 +86,15 @@ export function ReservePage() {
                     </span>
                   }
                   title={e.note || (kind === 'in' ? 'Guardado' : 'Retirado')}
-                  subtitle={`${fmtDate(e.date)} · ${SOURCE_TEXT[kind][e.source]}`}
+                  subtitle={
+                    isScheduledReserve(e) ? (
+                      <>
+                        <span className="font-medium text-amber-600 dark:text-amber-400">Agendado para {fmtDate(e.date)}</span> · {SOURCE_TEXT[kind][e.source]}
+                      </>
+                    ) : (
+                      `${fmtDate(e.date)} · ${SOURCE_TEXT[kind][e.source]}`
+                    )
+                  }
                   right={<Money cents={e.amountCents} className={cx('whitespace-nowrap text-[15px] font-semibold', kind === 'in' ? 'text-income' : 'text-slate-900 dark:text-white')} />}
                 />
               </div>
@@ -151,10 +159,11 @@ function ReserveSheet({ kind, balance, onClose }: { kind: Kind | null; balance: 
             </div>
             <div className={cx('grid divide-x divide-slate-200/70 border-t border-slate-200/70 dark:divide-ink-700 dark:border-ink-700', showMonth ? 'grid-cols-2' : 'grid-cols-1')}>
               {showMonth && <PreviewTile label="Saldo do mês" before={monthBalance!} after={monthBalance! - delta} />}
-              <PreviewTile label="Reserva" before={balance} after={balance + delta} />
+              <PreviewTile label="Reserva" before={balance} after={f.date > todayISO() ? balance : balance + delta} />
             </div>
           </div>
           {tooHigh && <p className="mt-2 px-1 text-[13px] text-expense">O valor é maior que o saldo da reserva ({brl(balance)}).</p>}
+          {f.date > todayISO() && <p className="mt-2 px-1 text-[13px] text-amber-600 dark:text-amber-400">Data futura: o valor só passa a contar na reserva a partir de {fmtDate(f.date)}.</p>}
         </div>
 
         <div>
@@ -210,8 +219,9 @@ function EditReserveSheet({ entry, balance, onClose }: { entry: ReserveEntry | n
   const [f, setF] = useResetOnOpen(!!entry, () => ({ amount: Math.abs(entry?.amountCents ?? 0), note: entry?.note ?? '' }));
   const kind: Kind = (entry?.amountCents ?? 0) > 0 ? 'in' : 'out';
   const signed = kind === 'in' ? f.amount : -f.amount;
-  /** Saldo total da reserva depois da alteração. */
-  const after = balance - (entry?.amountCents ?? 0) + signed;
+  const data = useStore((s) => s.data);
+  /** Saldo de hoje da reserva depois da alteração (movimento agendado ainda não conta). */
+  const after = entry ? reserveBalance({ ...data, reserveEntries: data.reserveEntries.map((r) => (r.id === entry.id ? { ...r, amountCents: signed } : r)) }) : balance;
   const valid = f.amount > 0 && after >= 0;
 
   async function save() {
