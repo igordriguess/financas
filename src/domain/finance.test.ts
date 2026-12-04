@@ -497,3 +497,20 @@ describe('pode gastar por dia: cada saldo com o seu prazo', () => {
     expect(a.days).toBe(5);
   });
 });
+
+describe('saldo da reserva por mês', () => {
+  it('o saldo do mês fica para os meses seguintes até ser movimentado', () => {
+    const d: FinanceData = {
+      ...emptyData(),
+      reserveEntries: [
+        { id: 'r1', createdAt: '', date: '2026-09-10', amountCents: 100000, source: 'other', note: '' },
+        { id: 'r2', createdAt: '', date: '2026-11-05', amountCents: -30000, source: 'balance', note: '' },
+      ],
+    } as FinanceData;
+    expect(reserveBalance(d, '2026-08')).toBe(0);
+    expect(reserveBalance(d, '2026-09')).toBe(100000);
+    expect(reserveBalance(d, '2026-10')).toBe(100000);
+    expect(reserveBalance(d, '2026-11')).toBe(70000);
+    expect(reserveBalance(d)).toBe(70000);
+  });
+});

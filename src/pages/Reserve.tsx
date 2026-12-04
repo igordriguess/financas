@@ -19,6 +19,7 @@ export function ReservePage() {
   const deleteReserveEntry = useStore((s) => s.deleteReserveEntry);
   const confirm = useStore((s) => s.confirm);
   const [sheet, setSheet] = useState<Kind | null>(null);
+  /** Saldo total de hoje: limite para retirar. */
   const balance = reserveBalance(data);
   /** Mês escolhido no seletor: os totais e o histórico mostram os movimentos dele. */
   const cm = useStore((s) => s.month);
@@ -27,6 +28,9 @@ export function ReservePage() {
     () => [...data.reserveEntries].sort((a, b) => (a.date === b.date ? b.createdAt.localeCompare(a.createdAt) : b.date.localeCompare(a.date))),
     [data.reserveEntries],
   );
+  /** Saldo no fim do mês escolhido (fica para os meses seguintes até ser movimentado). */
+  const monthEndBalance = reserveBalance(data, cm);
+  const isCurrentMonth = cm === monthOf(todayISO());
   const thisMonth = entries.filter((e) => monthOf(e.date) === cm);
   const inMonth = thisMonth.filter((e) => e.amountCents > 0).reduce((a, e) => a + e.amountCents, 0);
   const outMonth = -thisMonth.filter((e) => e.amountCents < 0).reduce((a, e) => a + e.amountCents, 0);
@@ -52,9 +56,9 @@ export function ReservePage() {
       <Card className="overflow-hidden">
         <div className="bg-gradient-to-br from-emerald-500 to-emerald-700 p-5 text-white">
           <span className="flex items-center gap-2 text-[13px] font-medium text-white/85">
-            <PiggyBank size={16} /> Saldo da reserva
+            <PiggyBank size={16} /> {isCurrentMonth ? 'Saldo da reserva' : `Saldo da reserva em ${monthLabel(cm)}`}
           </span>
-          <p className={cx('mt-1 text-[34px] font-bold tracking-tight tabular-nums', balance < 0 && 'text-red-200')}>{brl(balance)}</p>
+          <p className={cx('mt-1 text-[34px] font-bold tracking-tight tabular-nums', monthEndBalance < 0 && 'text-red-200')}>{brl(monthEndBalance)}</p>
           <p className="text-[13px] text-white/75">Não entra no dinheiro disponível do mês</p>
         </div>
         <div className="grid grid-cols-2 divide-x divide-slate-100 dark:divide-ink-700">

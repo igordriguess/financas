@@ -649,8 +649,9 @@ export function validateExpense(e: Pick<Expense, 'amountCents' | 'date' | 'metho
 /* ───────────────────────────── Reserva ───────────────────────────── */
 
 /** Saldo da reserva: soma de tudo que foi guardado menos o que foi retirado. */
-export function reserveBalance(d: FinanceData): number {
-  return sum(d.reserveEntries.map((r) => r.amountCents));
+/** Saldo da reserva. Com `upTo`, o saldo no fim daquele mês: o que sobrou continua para os meses seguintes. */
+export function reserveBalance(d: FinanceData, upTo?: Month): number {
+  return sum(d.reserveEntries.filter((r) => !upTo || monthOf(r.date) <= upTo).map((r) => r.amountCents));
 }
 
 /* ───────────────────────────── Gasto diário ───────────────────────────── */
