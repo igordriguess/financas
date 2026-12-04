@@ -441,30 +441,32 @@ describe('saldo de abertura', () => {
   });
 });
 
-describe('pode gastar antes e depois do pagamento', () => {
+describe('pode gastar: crédito vira no dia 1, débito no dia do pagamento', () => {
   const data = (): FinanceData => ({
     ...emptyData(),
     incomeSources: [{ id: 's1', createdAt: '', name: 'Salário', responsible: 'igor', sortOrder: 0, active: true }],
     incomes: [
       { id: 'i1', createdAt: '', sourceId: 's1', month: '2026-11', amountCents: 1000000, receivedDate: '2026-11-05' },
       { id: 'i2', createdAt: '', sourceId: 's1', month: '2026-12', amountCents: 1000000, receivedDate: null },
-      { id: 'i3', createdAt: '', sourceId: 's1', month: '2027-01', amountCents: 1000000, receivedDate: null },
+      { id: 'i3', createdAt: '', sourceId: 's1', month: '2027-01', amountCents: 900000, receivedDate: null },
     ],
     bills: [bill({ startMonth: '2026-11' })],
     billVersions: [{ id: 'v1', createdAt: '', billId: 'b1', fromMonth: '2026-11', amountCents: 300000, dueDay: 10 }],
     expenses: [expense({ id: 'e2', method: 'pix', cardId: null, installments: 1, amountCents: 20000, date: '2026-12-02' })],
   });
-  it('dias 1 a 4: débito e crédito usam o saldo atual da conta', () => {
+  it('dias 1 a 4: débito usa o saldo real da conta; crédito já usa a previsão do mês seguinte', () => {
     const b = spendingBases(data(), '2026-12-04');
     // sobra de novembro (10.000 − 3.000) menos o pix de dezembro; receita e contas de dezembro ainda não entram
     expect(b.debit).toBe(700000 - 20000);
-    expect(b.nextProjected).toBe(700000 - 20000);
-    expect(b.shared).toBe(true);
+    // janeiro: 9.000 − 3.000
+    expect(b.nextProjected).toBe(900000 - 300000);
   });
-  it('a partir do dia 5: débito usa o previsto do mês e crédito a sobra do mês seguinte', () => {
+  it('a partir do dia 5: débito usa o previsto do mês', () => {
     const b = spendingBases(data(), '2026-12-05');
     expect(b.debit).toBe(700000 + 1000000 - 300000 - 20000);
-    expect(b.nextProjected).toBe(1000000 - 300000);
-    expect(b.shared).toBe(false);
+    expect(b.nextProjected).toBe(900000 - 300000);
+  });
+  it('no fim do mês o crédito ainda usa a previsão do mês seguinte ao do calendário', () => {
+    expect(spendingBases(data(), '2026-11-30').nextProjected).toBe(1000000 - 300000);
   });
 });

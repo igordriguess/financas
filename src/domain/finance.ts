@@ -682,28 +682,23 @@ export const isBeforePayday = (today = todayISO()): boolean => Number(today.slic
 export interface SpendingBases {
   /** Base do débito: o que dá para gastar do dinheiro da conta até o pagamento. */
   debit: number;
-  /** Base do crédito (antes do piso): saldo atual antes do pagamento; saldo projetado do mês seguinte depois dele. */
+  /** Base do crédito (antes do piso): saldo projetado do mês seguinte. */
   nextProjected: number;
-  /** Antes do pagamento débito e crédito saem do mesmo saldo: os valores não se somam. */
-  shared: boolean;
 }
 
 /**
  * Bases do "Pode gastar" para hoje.
- * Do dia do pagamento em diante: débito = previsto do mês (sobra anterior + receita − contas);
- * crédito = sobra projetada do mês seguinte.
- * Antes do pagamento (ex.: dias 1 a 4): débito = saldo real da conta (sobra anterior + recebido − pago no mês),
- * sem contar a receita nem as contas do mês, que só acontecem no pagamento; crédito = esse mesmo saldo atual (menos o piso).
+ * Crédito: vira no dia 1 (fechamento das faturas) e usa sempre a sobra projetada do mês seguinte ao mês do calendário.
+ * Débito: vira só no dia do pagamento. Antes dele (dias 1 a 4), usa o saldo real da conta
+ * (sobra anterior + recebido − pago no mês), sem a receita e as contas do mês, que ainda não aconteceram;
+ * do pagamento em diante, usa o previsto do mês (sobra anterior + receita − contas).
  */
 export function spendingBases(d: FinanceData, today = todayISO()): SpendingBases {
   const m = monthOf(today);
   const opening = openingBalance(d, m, today);
   const s = monthSummary(d, m, today);
-  if (isBeforePayday(today)) {
-    const saldoAtual = opening + s.actualBalance;
-    return { debit: saldoAtual, nextProjected: saldoAtual, shared: true };
-  }
-  return { debit: opening + s.balance, nextProjected: forecast(d, addMonths(m, 1), today).projectedBalance, shared: false };
+  const debit = isBeforePayday(today) ? opening + s.actualBalance : opening + s.balance;
+  return { debit, nextProjected: forecast(d, addMonths(m, 1), today).projectedBalance };
 }
 
 /**
