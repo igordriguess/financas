@@ -225,10 +225,10 @@ export function ReportsPage() {
         {(
           [
             ['incomes', 'Receitas'],
-            ['bills', 'Contas'],
-            ['cash', 'Débito e Pix'],
+            ['bills', 'Contas fixas'],
+            ['cash', 'À vista'],
             ['credit', 'Crédito à vista'],
-            ['installments', 'Parcelas'],
+            ['installments', 'Parcelados'],
             ['benefit', 'Benefícios'],
           ] as [typeof detail, string][]
         ).map(([v, l]) => (
@@ -254,7 +254,7 @@ function DetailList({ kind, catById, cardById }: { kind: string; catById: Map<st
   if (kind === 'incomes')
     for (const l of incomeLines(data, month)) if (l.record?.receivedDate) rows.push({ key: l.source.id, title: l.source.name, sub: `Recebida em ${fmtDate(l.record.receivedDate)}`, value: l.amountCents });
   if (kind === 'bills') for (const l of billLines(data, month)) rows.push({ key: l.bill.id, title: l.bill.name, sub: `${l.paid ? 'paga' : 'pendente'} · vence ${fmtDate(l.dueDate)}`, value: l.amountCents, cat: l.bill.categoryId });
-  // Débito e Pix: gastos pagos na hora (débito, Pix e dinheiro).
+  // À vista: gastos pagos na hora (débito, Pix e dinheiro).
   if (kind === 'cash')
     for (const e of data.expenses.filter((x) => (x.method === 'debit' || x.method === 'pix' || x.method === 'cash') && monthOf(x.date) === month).sort((a, b) => b.date.localeCompare(a.date)))
       rows.push({ key: e.id, title: e.description || catById.get(e.categoryId)?.name || 'Compra', sub: `${fmtDate(e.date)} · ${PAYMENT_LABEL[e.method]}`, value: e.amountCents, cat: e.categoryId, onClick: () => openExpense(e.id) });
