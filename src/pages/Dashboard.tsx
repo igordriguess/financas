@@ -39,7 +39,6 @@ export function DashboardPage() {
   /** No mês atual o saldo principal é o real (sobra anterior + recebido − pago); nos demais, o saldo do mês. */
   const mainBalance = isCurrent ? opening + s.actualBalance : s.balance;
   const projected = opening + s.balance;
-  const toPay = s.fixedPending + s.creditPending;
   const nextMonthFloor = useStore((st) => st.nextMonthFloorCents);
   const daily = dailyAllowance(projected, next.projectedBalance, nextMonthFloor);
   const dailyTotal = daily.debitPerDay + daily.creditPerDay;
@@ -76,22 +75,6 @@ export function DashboardPage() {
               <CalendarClock size={14} /> Previsto após receber e pagar as contas
             </span>
             <span className={cx('mt-0.5 block break-words text-[22px] font-bold tabular-nums', projected < 0 && 'text-red-200')}>{brl(projected)}</span>
-            {(s.incomePending > 0 || toPay > 0) && (
-              <div className="mt-2 space-y-1 text-[12px] text-white/85">
-                {s.incomePending > 0 && (
-                  <Link to="/receitas" className="flex justify-between gap-3">
-                    <span>Falta receber</span>
-                    <span className="font-semibold tabular-nums">{brl(s.incomePending)}</span>
-                  </Link>
-                )}
-                {toPay > 0 && (
-                  <Link to="/contas" className="flex justify-between gap-3">
-                    <span>Falta pagar (contas e faturas)</span>
-                    <span className="font-semibold tabular-nums">{brl(toPay)}</span>
-                  </Link>
-                )}
-              </div>
-            )}
           </div>
         )}
 
