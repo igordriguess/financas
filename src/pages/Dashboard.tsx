@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ArrowDownRight, ArrowUpRight, Calendar1, CalendarClock, CalendarRange, Check, CreditCard, Gift, Info, PiggyBank, Receipt, TrendingUp, Wallet } from 'lucide-react';
 import { useStore } from '../store/useStore';
-import { benefitBalance, billLines, creditUsage, dailyAllowance, forecast, futureInstallments, monthSummary, openingBalance, reserveBalance } from '../domain/finance';
+import { benefitBalance, billLines, creditUsage, dailyAllowance, forecast, futureInstallments, monthSummary, openingBalance, reserveBalance, spendingBases } from '../domain/finance';
 import { PAYMENT_LABEL, PERSON_LABEL } from '../domain/types';
 import { brl } from '../lib/money';
 import { useGreeting } from '../lib/greeting';
@@ -40,7 +40,9 @@ export function DashboardPage() {
   const mainBalance = isCurrent ? opening + s.actualBalance : s.balance;
   const projected = opening + s.balance;
   const nextMonthFloor = useStore((st) => st.nextMonthFloorCents);
-  const daily = dailyAllowance(projected, next.projectedBalance, nextMonthFloor);
+  /** Até o dia do pagamento, o "Pode gastar" continua no ciclo anterior. */
+  const bases = useMemo(() => spendingBases(data), [data]);
+  const daily = dailyAllowance(bases.debit, bases.nextProjected, nextMonthFloor);
   const dailyTotal = daily.debitPerDay + daily.creditPerDay;
   const weeklyTotal = daily.debitPerWeek + daily.creditPerWeek;
   const [period, setPeriod] = useState<'day' | 'week'>('day');

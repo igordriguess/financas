@@ -676,6 +676,31 @@ export interface DailyAllowance {
   creditPerWeek: number;
 }
 
+/** Antes do dia do pagamento o ciclo anterior continua valendo (a receita e as contas do mês ainda não aconteceram). */
+export const isBeforePayday = (today = todayISO()): boolean => Number(today.slice(8, 10)) < PAYDAY;
+
+export interface SpendingBases {
+  /** Base do débito: o que dá para gastar do dinheiro da conta até o pagamento. */
+  debit: number;
+  /** Saldo projetado do mês que vai pagar o que for comprado no crédito agora. */
+  nextProjected: number;
+}
+
+/**
+ * Bases do "Pode gastar" para hoje.
+ * Do dia do pagamento em diante: débito = previsto do mês (sobra anterior + receita − contas);
+ * crédito = sobra projetada do mês seguinte.
+ * Antes do pagamento (ex.: dias 1 a 4): débito = saldo real da conta (sobra anterior + recebido − pago no mês),
+ * sem contar a receita nem as contas do mês, que só acontecem no pagamento; crédito = sobra projetada do próprio mês.
+ */
+export function spendingBases(d: FinanceData, today = todayISO()): SpendingBases {
+  const m = monthOf(today);
+  const opening = openingBalance(d, m, today);
+  const s = monthSummary(d, m, today);
+  if (isBeforePayday(today)) return { debit: opening + s.actualBalance, nextProjected: forecast(d, m, today).projectedBalance };
+  return { debit: opening + s.balance, nextProjected: forecast(d, addMonths(m, 1), today).projectedBalance };
+}
+
 /**
  * Quanto dá para gastar por dia até o próximo pagamento:
  * débito = saldo do mês atual; crédito = saldo projetado do mês seguinte menos o piso de segurança.
