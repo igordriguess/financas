@@ -23,6 +23,7 @@ import {
   reserveBalance,
   openingBalance,
   spendingBases,
+  dailyAllowance,
 } from './finance';
 import { emptyData, type Bill, type Card, type Expense, type FinanceData } from './types';
 
@@ -468,5 +469,31 @@ describe('pode gastar: crédito vira no dia 1, débito no dia do pagamento', () 
   });
   it('no fim do mês o crédito ainda usa a previsão do mês seguinte ao do calendário', () => {
     expect(spendingBases(data(), '2026-11-30').nextProjected).toBe(1000000 - 300000);
+  });
+});
+
+describe('pode gastar por dia: cada saldo com o seu prazo', () => {
+  it('dia 04/12: débito até o pagamento (1 dia), crédito até o fechamento (28 dias)', () => {
+    const a = dailyAllowance(100000, 3050000, 250000, '2026-12-04');
+    expect(a.payday).toBe('2026-12-05');
+    expect(a.days).toBe(1);
+    expect(a.closing).toBe('2027-01-01');
+    expect(a.creditDays).toBe(28);
+    expect(a.debitPerDay).toBe(100000);
+    expect(a.creditPerDay).toBe(100000); // (30.500 − 2.500) / 28
+    expect(a.debitPerWeek).toBe(100000); // só falta 1 dia de débito
+    expect(a.creditPerWeek).toBe(700000);
+  });
+  it('dia 01: o crédito começa um ciclo novo de fatura', () => {
+    const a = dailyAllowance(0, 3350000, 250000, '2026-12-01');
+    expect(a.closing).toBe('2027-01-01');
+    expect(a.creditDays).toBe(31);
+    expect(a.creditPerDay).toBe(100000);
+  });
+  it('dia 31: falta 1 dia para o fechamento', () => {
+    const a = dailyAllowance(0, 350000, 250000, '2026-12-31');
+    expect(a.creditDays).toBe(1);
+    expect(a.creditPerDay).toBe(100000);
+    expect(a.days).toBe(5);
   });
 });

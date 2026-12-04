@@ -40,7 +40,7 @@ export function DashboardPage() {
   const mainBalance = isCurrent ? opening + s.actualBalance : s.balance;
   const projected = opening + s.balance;
   const nextMonthFloor = useStore((st) => st.nextMonthFloorCents);
-  /** Crédito vira no dia 1 (fechamento das faturas); débito só no dia do pagamento. */
+  /** Crédito vira no fechamento das faturas (dia 1); débito só no dia do pagamento. */
   const bases = useMemo(() => spendingBases(data), [data]);
   const daily = dailyAllowance(bases.debit, bases.nextProjected, nextMonthFloor);
   const dailyTotal = daily.debitPerDay + daily.creditPerDay;
@@ -117,7 +117,7 @@ export function DashboardPage() {
               <div role="tablist" aria-label="Período" className="flex shrink-0 rounded-[10px] bg-slate-100 p-0.5 dark:bg-ink-900">
                 {(['day', 'week'] as const).map((p) => {
                   const Icon = p === 'day' ? Calendar1 : CalendarRange;
-                  const label = p === 'day' ? 'Por dia' : daily.days < 7 ? 'Total até o pagamento' : 'Por semana';
+                  const label = p === 'day' ? 'Por dia' : 'Próximos 7 dias';
                   return (
                     <button
                       key={p}
@@ -139,10 +139,10 @@ export function DashboardPage() {
             </div>
             <p className="mt-2 flex items-baseline gap-1.5">
               <span className="text-[34px] font-bold leading-none tracking-tight tabular-nums text-slate-900 dark:text-white">{brl(isDay ? dailyTotal : weeklyTotal)}</span>
-              <span className="text-[15px] font-medium text-slate-500 dark:text-slate-400">{isDay ? 'por dia' : daily.days < 7 ? 'no total' : 'por semana'}</span>
+              <span className="text-[15px] font-medium text-slate-500 dark:text-slate-400">{isDay ? 'por dia' : 'em 7 dias'}</span>
             </p>
             <p className="mt-1.5 text-[13px] text-slate-500 dark:text-slate-400">
-              {daily.days} {daily.days === 1 ? 'dia' : 'dias'} até o pagamento em {fmtDate(daily.payday).slice(0, 5)}
+              Débito: {daily.days} {daily.days === 1 ? 'dia' : 'dias'} até o pagamento em {fmtDate(daily.payday).slice(0, 5)} · Crédito: {daily.creditDays} {daily.creditDays === 1 ? 'dia' : 'dias'} até o fechamento em {fmtDate(daily.closing).slice(0, 5)}
             </p>
             <div className="mt-4 grid grid-cols-2 gap-2.5">
               <SpendTile dot="bg-income" label="Débito" value={isDay ? daily.debitPerDay : daily.debitPerWeek} />

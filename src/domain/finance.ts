@@ -657,21 +657,27 @@ export function reserveBalance(d: FinanceData): number {
 
 /** Dia do mês em que entra o pagamento. */
 export const PAYDAY = 5;
+/** Dia do mês em que as faturas do cartão fecham: o que for comprado no crédito a partir dele cai na fatura paga com o dinheiro do mês seguinte. */
+export const CLOSING_DAY = 1;
 /** Valor padrão do mês seguinte que nunca pode ser comprometido no crédito (centavos). Ajustável no menu Mais. */
 export const NEXT_MONTH_FLOOR_CENTS = 250_000;
 
 export interface DailyAllowance {
   /** Data ISO do próximo pagamento. */
   payday: string;
-  /** Dias de hoje (inclusive) até o pagamento (exclusive). */
+  /** Dias de hoje (inclusive) até o pagamento (exclusive): prazo do débito. */
   days: number;
-  /** Saldo do mês atual disponível no débito. */
+  /** Data ISO do próximo fechamento das faturas. */
+  closing: string;
+  /** Dias de hoje (inclusive) até o próximo fechamento (exclusive): prazo do crédito. */
+  creditDays: number;
+  /** Saldo disponível no débito até o pagamento. */
   debitTotal: number;
-  /** Sobra do mês seguinte, já descontado o piso, disponível no crédito. */
+  /** Sobra do mês seguinte, já descontado o piso, disponível no crédito até o fechamento. */
   creditTotal: number;
   debitPerDay: number;
   creditPerDay: number;
-  /** Valor por semana (7 dias), limitado ao total quando faltam menos de 7 dias. */
+  /** Valor para os próximos 7 dias, limitado ao total quando o prazo é menor que 7 dias. */
   debitPerWeek: number;
   creditPerWeek: number;
 }
@@ -688,7 +694,7 @@ export interface SpendingBases {
 
 /**
  * Bases do "Pode gastar" para hoje.
- * Crédito: vira no dia 1 (fechamento das faturas) e usa sempre a sobra projetada do mês seguinte ao mês do calendário.
+ * Crédito: vira no fechamento das faturas (CLOSING_DAY) e usa sempre a sobra projetada do mês seguinte ao mês do calendário.
  * Débito: vira só no dia do pagamento. Antes dele (dias 1 a 4), usa o saldo real da conta
  * (sobra anterior + recebido − pago no mês), sem a receita e as contas do mês, que ainda não aconteceram;
  * do pagamento em diante, usa o previsto do mês (sobra anterior + receita − contas).
@@ -702,28 +708,33 @@ export function spendingBases(d: FinanceData, today = todayISO()): SpendingBases
 }
 
 /**
- * Quanto dá para gastar por dia até o próximo pagamento:
- * débito = saldo do mês atual; crédito = saldo projetado do mês seguinte menos o piso de segurança.
+ * Quanto dá para gastar por dia. Cada saldo tem o seu prazo:
+ * débito = saldo do mês atual, dividido pelos dias até o pagamento;
+ * crédito = saldo projetado do mês seguinte menos o piso, dividido pelos dias até o fechamento das faturas.
  */
 export function dailyAllowance(currentBalance: number, nextProjectedBalance: number, floorCents = NEXT_MONTH_FLOOR_CENTS, today = todayISO()): DailyAllowance {
   const [y, m, d] = today.split('-').map(Number);
   const start = new Date(y, m - 1, d);
+  const iso = (x: Date) => `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`;
+  const daysUntil = (x: Date) => Math.max(1, Math.round((x.getTime() - start.getTime()) / 86_400_000));
   const pay = d < PAYDAY ? new Date(y, m - 1, PAYDAY) : new Date(y, m, PAYDAY);
-  const days = Math.max(1, Math.round((pay.getTime() - start.getTime()) / 86_400_000));
-  const payday = `${pay.getFullYear()}-${String(pay.getMonth() + 1).padStart(2, '0')}-${String(pay.getDate()).padStart(2, '0')}`;
+  const close = d < CLOSING_DAY ? new Date(y, m - 1, CLOSING_DAY) : new Date(y, m, CLOSING_DAY);
+  const days = daysUntil(pay);
+  const creditDays = daysUntil(close);
   const debitTotal = Math.max(0, currentBalance);
   const creditTotal = Math.max(0, nextProjectedBalance - Math.max(0, floorCents));
   const debitPerDay = Math.floor(debitTotal / days);
-  const creditPerDay = Math.floor(creditTotal / days);
-  const weekDays = Math.min(7, days);
+  const creditPerDay = Math.floor(creditTotal / creditDays);
   return {
-    payday,
+    payday: iso(pay),
     days,
+    closing: iso(close),
+    creditDays,
     debitTotal,
     creditTotal,
     debitPerDay,
     creditPerDay,
-    debitPerWeek: days <= 7 ? debitTotal : debitPerDay * weekDays,
-    creditPerWeek: days <= 7 ? creditTotal : creditPerDay * weekDays,
+    debitPerWeek: days <= 7 ? debitTotal : debitPerDay * 7,
+    creditPerWeek: creditDays <= 7 ? creditTotal : creditPerDay * 7,
   };
 }
