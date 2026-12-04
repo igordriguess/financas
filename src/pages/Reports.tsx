@@ -254,9 +254,9 @@ function DetailList({ kind, catById, cardById }: { kind: string; catById: Map<st
   if (kind === 'incomes')
     for (const l of incomeLines(data, month)) if (l.record?.receivedDate) rows.push({ key: l.source.id, title: l.source.name, sub: `Recebida em ${fmtDate(l.record.receivedDate)}`, value: l.amountCents });
   if (kind === 'bills') for (const l of billLines(data, month)) rows.push({ key: l.bill.id, title: l.bill.name, sub: `${l.paid ? 'paga' : 'pendente'} · vence ${fmtDate(l.dueDate)}`, value: l.amountCents, cat: l.bill.categoryId });
-  // Débito e Pix: gastos pagos na hora com o dinheiro da conta.
+  // Débito e Pix: gastos pagos na hora (débito, Pix e dinheiro).
   if (kind === 'cash')
-    for (const e of data.expenses.filter((x) => (x.method === 'debit' || x.method === 'pix') && monthOf(x.date) === month).sort((a, b) => b.date.localeCompare(a.date)))
+    for (const e of data.expenses.filter((x) => (x.method === 'debit' || x.method === 'pix' || x.method === 'cash') && monthOf(x.date) === month).sort((a, b) => b.date.localeCompare(a.date)))
       rows.push({ key: e.id, title: e.description || catById.get(e.categoryId)?.name || 'Compra', sub: `${fmtDate(e.date)} · ${PAYMENT_LABEL[e.method]}`, value: e.amountCents, cat: e.categoryId, onClick: () => openExpense(e.id) });
   if (kind === 'credit')
     // Crédito: só compras à vista (1x); as parceladas aparecem em Parcelas.
