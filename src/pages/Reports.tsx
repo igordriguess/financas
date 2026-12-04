@@ -254,8 +254,9 @@ function DetailList({ kind, catById, cardById }: { kind: string; catById: Map<st
     for (const l of incomeLines(data, month)) if (l.record?.receivedDate) rows.push({ key: l.source.id, title: l.source.name, sub: `Recebida em ${fmtDate(l.record.receivedDate)}`, value: l.amountCents });
   if (kind === 'bills') for (const l of billLines(data, month)) rows.push({ key: l.bill.id, title: l.bill.name, sub: `${l.paid ? 'paga' : 'pendente'} · vence ${fmtDate(l.dueDate)}`, value: l.amountCents, cat: l.bill.categoryId });
   if (kind === 'credit')
-    for (const e of data.expenses.filter((x) => x.method === 'credit' && monthOf(x.date) === month).sort((a, b) => b.date.localeCompare(a.date)))
-      rows.push({ key: e.id, title: e.description || catById.get(e.categoryId)?.name || 'Compra', sub: `${fmtDate(e.date)} · ${cardById.get(e.cardId ?? '')?.name ?? ''}${e.installments > 1 ? ` · ${e.installments}x` : ''}`, value: e.amountCents, cat: e.categoryId, onClick: () => openExpense(e.id) });
+    // Crédito: só compras à vista (1x); as parceladas aparecem em Parcelas.
+    for (const e of data.expenses.filter((x) => x.method === 'credit' && x.installments <= 1 && monthOf(x.date) === month).sort((a, b) => b.date.localeCompare(a.date)))
+      rows.push({ key: e.id, title: e.description || catById.get(e.categoryId)?.name || 'Compra', sub: `${fmtDate(e.date)} · ${cardById.get(e.cardId ?? '')?.name ?? ''}`, value: e.amountCents, cat: e.categoryId, onClick: () => openExpense(e.id) });
   if (kind === 'installments') {
     const exp = new Map(data.expenses.map((e) => [e.id, e]));
     // Parcelas: só compras parceladas (2x ou mais); crédito à vista fica de fora.
