@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ArrowDownToLine, ArrowUpFromLine, PiggyBank } from 'lucide-react';
+import { ArrowDownToLine, ArrowUpFromLine, PiggyBank, Trash2 } from 'lucide-react';
 import { useStore } from '../store/useStore';
 import { monthSummary, reserveBalance } from '../domain/finance';
 import type { ReserveEntry, ReserveSource } from '../domain/types';
@@ -16,9 +16,8 @@ const SOURCE_TEXT: Record<Kind, Record<ReserveSource, string>> = {
 
 export function ReservePage() {
   const data = useStore((s) => s.data);
-  const deleteReserveEntry = useStore((s) => s.deleteReserveEntry);
-  const confirm = useStore((s) => s.confirm);
   const [sheet, setSheet] = useState<Kind | null>(null);
+  const [editing, setEditing] = useState<ReserveEntry | null>(null);
   /** Saldo total de hoje: limite para retirar. */
   const balance = reserveBalance(data);
   /** Mês escolhido no seletor: os totais e o histórico mostram os movimentos dele. */
@@ -34,19 +33,6 @@ export function ReservePage() {
   const thisMonth = entries.filter((e) => monthOf(e.date) === cm);
   const inMonth = thisMonth.filter((e) => e.amountCents > 0).reduce((a, e) => a + e.amountCents, 0);
   const outMonth = -thisMonth.filter((e) => e.amountCents < 0).reduce((a, e) => a + e.amountCents, 0);
-
-  async function remove(e: ReserveEntry) {
-    const kind: Kind = e.amountCents > 0 ? 'in' : 'out';
-    const ok = await confirm({
-      title: 'Excluir movimento?',
-      message: `${kind === 'in' ? 'Guardado' : 'Retirado'} ${brl(Math.abs(e.amountCents))} em ${fmtDate(e.date)}. ${
-        e.source === 'balance' ? `O saldo de ${monthLabel(monthOf(e.date))} volta a ficar como antes.` : 'O saldo da reserva é recalculado.'
-      }`,
-      confirmText: 'Excluir',
-      danger: true,
-    });
-    if (ok) await deleteReserveEntry(e.id);
-  }
 
   return (
     <div className="animate-fade-in">
@@ -93,7 +79,7 @@ export function ReservePage() {
             return (
               <div key={e.id} className={cx(i > 0 && 'border-t border-slate-100 dark:border-ink-700')}>
                 <ListRow
-                  onClick={() => void remove(e)}
+                  onClick={() => setEditing(e)}
                   left={
                     <span className={cx('flex h-10 w-10 items-center justify-center rounded-2xl', kind === 'in' ? 'bg-income-soft text-income dark:bg-green-500/15' : 'bg-slate-100 text-slate-600 dark:bg-ink-700 dark:text-slate-300')}>
                       {kind === 'in' ? <ArrowDownToLine size={19} /> : <ArrowUpFromLine size={19} />}
@@ -108,9 +94,10 @@ export function ReservePage() {
           })
         )}
       </Card>
-      {thisMonth.length > 0 && <p className="mt-2 px-1 text-[12px] text-slate-500">Toque em um movimento para excluí-lo.</p>}
+      {thisMonth.length > 0 && <p className="mt-2 px-1 text-[12px] text-slate-500">Toque em um movimento para editar ou excluir.</p>}
 
       <ReserveSheet kind={sheet} balance={balance} onClose={() => setSheet(null)} />
+      <EditReserveSheet entry={editing} balance={balance} onClose={() => setEditing(null)} />
     </div>
   );
 }
@@ -211,5 +198,77 @@ function PreviewTile({ label, before, after }: { label: string; before: number; 
         {before === after ? 'sem alteração' : <>antes <span className="tabular-nums">{brl(before)}</span></>}
       </p>
     </div>
+  );
+}
+
+/** Editar valor e descrição de um movimento, ou excluí-lo. */
+function EditReserveSheet({ entry, balance, onClose }: { entry: ReserveEntry | null; balance: number; onClose: () => void }) {
+  const updateReserveEntry = useStore((s) => s.updateReserveEntry);
+  const deleteReserveEntry = useStore((s) => s.deleteReserveEntry);
+  const confirm = useStore((s) => s.confirm);
+  const [busy, setBusy] = useState(false);
+  const [f, setF] = useResetOnOpen(!!entry, () => ({ amount: Math.abs(entry?.amountCents ?? 0), note: entry?.note ?? '' }));
+  const kind: Kind = (entry?.amountCents ?? 0) > 0 ? 'in' : 'out';
+  const signed = kind === 'in' ? f.amount : -f.amount;
+  /** Saldo total da reserva depois da alteração. */
+  const after = balance - (entry?.amountCents ?? 0) + signed;
+  const valid = f.amount > 0 && after >= 0;
+
+  async function save() {
+    if (!entry || !valid) return;
+    setBusy(true);
+    try {
+      await updateReserveEntry(entry.id, { amountCents: f.amount, note: f.note });
+      onClose();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove() {
+    if (!entry) return;
+    const ok = await confirm({
+      title: 'Excluir movimento?',
+      message: `${kind === 'in' ? 'Guardado' : 'Retirado'} ${brl(Math.abs(entry.amountCents))} em ${fmtDate(entry.date)}. ${
+        entry.source === 'balance' ? `O saldo de ${monthLabel(monthOf(entry.date))} volta a ficar como antes.` : 'O saldo da reserva é recalculado.'
+      }`,
+      confirmText: 'Excluir',
+      danger: true,
+    });
+    if (ok) {
+      await deleteReserveEntry(entry.id);
+      onClose();
+    }
+  }
+
+  return (
+    <Sheet
+      open={!!entry}
+      onClose={onClose}
+      title={kind === 'in' ? 'Editar valor guardado' : 'Editar valor retirado'}
+      subtitle={entry ? `${fmtDate(entry.date)} · ${SOURCE_TEXT[kind][entry.source]}` : undefined}
+      size="sm"
+      footer={
+        <div className="flex gap-2">
+          <Button variant="danger" size="lg" icon={Trash2} onClick={remove} aria-label="Excluir movimento" />
+          <Button size="lg" className="flex-1" disabled={!valid} loading={busy} onClick={save}>
+            Salvar
+          </Button>
+        </div>
+      }
+    >
+      <div className="space-y-4">
+        <div>
+          <p className="mb-1.5 px-1 text-[13px] font-medium text-slate-600 dark:text-slate-300">Valor</p>
+          <div className="rounded-3xl bg-slate-50 py-5 dark:bg-ink-900">
+            <MoneyInput big value={f.amount} onChange={(amount) => setF({ ...f, amount })} />
+          </div>
+          {after < 0 && <p className="mt-2 px-1 text-[13px] text-expense">Com esse valor o saldo da reserva ficaria negativo ({brl(after)}).</p>}
+        </div>
+        <Field label="Descrição">
+          <Input value={f.note} maxLength={60} placeholder={kind === 'in' ? 'Guardado' : 'Retirado'} onChange={(e) => setF({ ...f, note: e.target.value })} />
+        </Field>
+      </div>
+    </Sheet>
   );
 }

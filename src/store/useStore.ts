@@ -138,6 +138,8 @@ interface State {
   addBenefitRecharge(cardId: string, amountCents: number, date: string, note?: string): Promise<void>;
   /** Movimento da reserva: kind 'in' guarda, 'out' retira. source diz se mexe no saldo do mês. */
   addReserveEntry(input: { kind: 'in' | 'out'; amountCents: number; date: string; source: ReserveSource; note: string }): Promise<void>;
+  /** Edita valor (sempre positivo; o sinal do movimento é mantido) e descrição de um movimento da reserva. */
+  updateReserveEntry(id: string, input: { amountCents: number; note: string }): Promise<void>;
   deleteReserveEntry(id: string): Promise<void>;
   payInvoice(cardId: string, month: Month, amountCents: number, paidAt: string): Promise<void>;
   setCardAvailable(cardId: string, availableCents: number): Promise<void>;
@@ -792,6 +794,15 @@ export const useStore = create<State>((set, get) => {
       if (kind === 'out' && amountCents > reserveBalance(get().data)) return get().toast('O valor é maior que o saldo da reserva', 'error');
       const entry: ReserveEntry = { id: uid(), createdAt: nowISO(), date, amountCents: kind === 'in' ? amountCents : -amountCents, source, note: note.trim() };
       await commit({ upsert: { reserveEntries: rows([entry]) } }, kind === 'in' ? 'Valor guardado na reserva' : 'Valor retirado da reserva');
+    },
+    async updateReserveEntry(id, { amountCents, note }) {
+      const d = get().data;
+      const cur = d.reserveEntries.find((r) => r.id === id);
+      if (!cur) return;
+      if (amountCents <= 0) return get().toast('Informe um valor maior que zero', 'error');
+      const signed = cur.amountCents > 0 ? amountCents : -amountCents;
+      if (reserveBalance(d) - cur.amountCents + signed < 0) return get().toast('Com esse valor o saldo da reserva ficaria negativo', 'error');
+      await commit({ upsert: { reserveEntries: rows([{ ...cur, amountCents: signed, note: note.trim() }]) } }, 'Movimento atualizado');
     },
     async deleteReserveEntry(id) {
       await commit({ remove: { reserveEntries: [id] } }, 'Movimento excluído');
