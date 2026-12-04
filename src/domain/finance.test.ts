@@ -454,11 +454,11 @@ describe('pode gastar antes e depois do pagamento', () => {
     billVersions: [{ id: 'v1', createdAt: '', billId: 'b1', fromMonth: '2026-11', amountCents: 300000, dueDay: 10 }],
     expenses: [expense({ id: 'e2', method: 'pix', cardId: null, installments: 1, amountCents: 20000, date: '2026-12-02' })],
   });
-  it('dias 1 a 4: débito usa o saldo real da conta e crédito a sobra do próprio mês', () => {
+  it('dias 1 a 4: débito e crédito usam o saldo atual da conta', () => {
     const b = spendingBases(data(), '2026-12-04');
     // sobra de novembro (10.000 − 3.000) menos o pix de dezembro; receita e contas de dezembro ainda não entram
     expect(b.debit).toBe(700000 - 20000);
-    expect(b.nextProjected).toBe(1000000 - 300000);
+    expect(b.nextProjected).toBe(700000 - 20000);
   });
   it('a partir do dia 5: débito usa o previsto do mês e crédito a sobra do mês seguinte', () => {
     const b = spendingBases(data(), '2026-12-05');
