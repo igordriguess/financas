@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Bar, BarChart, CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis, type TooltipProps } from 'recharts';
+import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis, type TooltipProps } from 'recharts';
 import { useStore } from '../store/useStore';
 import { billLines, byResponsible, groupSum, incomeLines, monthSummary, spendingItems } from '../domain/finance';
 import { PAYMENT_LABEL, PERSON_LABEL, RESPONSIBLES, type PaymentMethod } from '../domain/types';
@@ -87,7 +87,7 @@ export function ReportsPage() {
         // Mês sem nenhum dado: não exibimos zero (não inventar valores).
         const empty = s.income === 0 && s.outflows === 0 && s.benefitSpent === 0;
         const v = (x: number) => (empty ? null : x);
-        return { m, label: monthShort(m), income: v(s.income), outflows: v(s.outflows), fixed: v(s.fixed), cash: v(s.cashSpent), credit: v(s.creditInvoices), balance: v(s.balance) };
+        return { m, label: monthShort(m), income: v(s.income), outflows: v(s.outflows), fixed: v(s.fixed), cash: v(s.cashSpent), credit: v(s.creditInvoices) };
       }),
     [data, month],
   );
@@ -140,21 +140,6 @@ export function ReportsPage() {
                 <Bar dataKey="cash" name="À vista" stackId="a" fill={c.s2} stroke={dark ? '#181c25' : '#ffffff'} strokeWidth={2} maxBarSize={26} />
                 <Bar dataKey="credit" name="Faturas" stackId="a" fill={c.s3} stroke={dark ? '#181c25' : '#ffffff'} strokeWidth={2} radius={[4, 4, 0, 0]} maxBarSize={26} />
               </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </ChartCard>
-
-        <ChartCard title="Evolução do saldo" subtitle="Saldo do mês (receitas − despesas)">
-          <div className="h-48">
-            <ResponsiveContainer>
-              <LineChart data={series} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-                <CartesianGrid vertical={false} stroke={c.grid} />
-                <XAxis dataKey="label" {...axis} />
-                <YAxis {...yAxis} />
-                <ReferenceLine y={0} stroke={c.base} />
-                <Tooltip content={<ChartTooltip />} />
-                <Line type="monotone" dataKey="balance" name="Saldo" stroke={c.s1} strokeWidth={2} dot={{ r: 4, fill: c.s1, strokeWidth: 2, stroke: dark ? '#181c25' : '#fff' }} activeDot={{ r: 6 }} />
-              </LineChart>
             </ResponsiveContainer>
           </div>
         </ChartCard>
@@ -264,14 +249,17 @@ function DetailList({ kind, catById, cardById }: { kind: string; catById: Map<st
   const openExpense = useStore((s) => s.openExpense);
   const rows: { key: string; title: string; sub: string; value: number; cat?: string; onClick?: () => void }[] = [];
 
-  if (kind === 'incomes') for (const l of incomeLines(data, month)) rows.push({ key: l.source.id, title: l.source.name, sub: l.projected ? 'previsto' : l.record?.receivedDate ? `recebido ${fmtDate(l.record.receivedDate)}` : 'registrado', value: l.amountCents });
+  // Receitas: só as que já entraram (marcadas como recebidas).
+  if (kind === 'incomes')
+    for (const l of incomeLines(data, month)) if (l.record?.receivedDate) rows.push({ key: l.source.id, title: l.source.name, sub: `Recebida em ${fmtDate(l.record.receivedDate)}`, value: l.amountCents });
   if (kind === 'bills') for (const l of billLines(data, month)) rows.push({ key: l.bill.id, title: l.bill.name, sub: `${l.paid ? 'paga' : 'pendente'} · vence ${fmtDate(l.dueDate)}`, value: l.amountCents, cat: l.bill.categoryId });
   if (kind === 'credit')
     for (const e of data.expenses.filter((x) => x.method === 'credit' && monthOf(x.date) === month).sort((a, b) => b.date.localeCompare(a.date)))
       rows.push({ key: e.id, title: e.description || catById.get(e.categoryId)?.name || 'Compra', sub: `${fmtDate(e.date)} · ${cardById.get(e.cardId ?? '')?.name ?? ''}${e.installments > 1 ? ` · ${e.installments}x` : ''}`, value: e.amountCents, cat: e.categoryId, onClick: () => openExpense(e.id) });
   if (kind === 'installments') {
     const exp = new Map(data.expenses.map((e) => [e.id, e]));
-    for (const i of data.installments.filter((x) => x.invoiceMonth === month)) {
+    // Parcelas: só compras parceladas (2x ou mais); crédito à vista fica de fora.
+    for (const i of data.installments.filter((x) => x.invoiceMonth === month && x.total > 1)) {
       const e = exp.get(i.expenseId);
       rows.push({ key: i.id, title: e?.description || (e && catById.get(e.categoryId)?.name) || 'Parcela', sub: `${cardById.get(i.cardId)?.name ?? ''} · ${i.number}/${i.total}`, value: i.amountCents, cat: e?.categoryId, onClick: e ? () => openExpense(e.id) : undefined });
     }
@@ -280,7 +268,7 @@ function DetailList({ kind, catById, cardById }: { kind: string; catById: Map<st
     for (const e of data.expenses.filter((x) => x.method === 'benefit' && monthOf(x.date) === month).sort((a, b) => b.date.localeCompare(a.date)))
       rows.push({ key: e.id, title: e.description || catById.get(e.categoryId)?.name || 'Compra', sub: `${fmtDate(e.date)} · ${cardById.get(e.cardId ?? '')?.name ?? ''}`, value: e.amountCents, cat: e.categoryId, onClick: () => openExpense(e.id) });
 
-  if (!rows.length) return <p className="p-4 text-center text-sm text-slate-500">Nada registrado em {monthLabel(month)}.</p>;
+  if (!rows.length) return <p className="p-4 text-center text-sm text-slate-500">{kind === 'incomes' ? 'Nenhuma receita recebida' : 'Nada registrado'} em {monthLabel(month)}.</p>;
   const total = rows.reduce((a, r) => a + r.value, 0);
   return (
     <>

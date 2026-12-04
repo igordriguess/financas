@@ -17,7 +17,7 @@ export function CategoriesPage() {
 
   return (
     <div className="animate-fade-in">
-      <PageHeader back title="Categorias" subtitle="Organize as categorias dos lançamentos" actions={<Button size="sm" icon={Plus} onClick={() => setForm({ open: true })}>Nova</Button>} />
+      <PageHeader back title="Categorias" subtitle="Organize suas categorias" actions={<Button size="sm" icon={Plus} onClick={() => setForm({ open: true })}>Nova</Button>} />
       <Card>
         {cats.length === 0 ? (
           <EmptyState icon={Tags} title="Nenhuma categoria" action={<Button onClick={() => setForm({ open: true })}>Criar categoria</Button>} />
