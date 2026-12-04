@@ -6,6 +6,10 @@ import { demoData, initialData } from '../data/seed';
 import { uid, nowISO } from '../lib/id';
 import { addMonths, currentMonth, monthLabel, monthRange, todayISO, type Month } from '../lib/months';
 import {
+  incomeNameTaken,
+  findIncomeByName,
+  incomeLines,
+  mergeDuplicateIncomes,
   benefitBalance,
   billEndMonth,
   billLine,
@@ -147,7 +151,10 @@ interface State {
   removeIncomeSource(id: string): Promise<void>;
   /** Apaga a receita e todos os valores registrados dela (inclusive meses passados). */
   deleteIncomeSource(id: string): Promise<void>;
-  setIncome(sourceId: string, month: Month, amountCents: number, receivedDate: string | null): Promise<void>;
+  /** scope 'forward' (padrão): o valor vira referência dos meses seguintes. 'month': só este mês muda. */
+  setIncome(sourceId: string, month: Month, amountCents: number, receivedDate: string | null, scope?: 'forward' | 'month'): Promise<void>;
+  /** Exclui a receita de `fromMonth` em diante; meses anteriores ficam intactos. */
+  endIncome(sourceId: string, fromMonth: Month): Promise<void>;
   /** Cria a receita já com o valor do mês. Mensal: o valor se repete nos meses seguintes. Pontual (dinheiro extra): entra só no mês informado. */
   addIncome(i: { name: string; responsible: Person; month: Month; amountCents: number; receivedDate: string | null; oneOff: boolean }): Promise<void>;
 
@@ -341,6 +348,22 @@ export const useStore = create<State>((set, get) => {
       const seed = initialData();
       for (const t of TABLES) if ((seed[t] as unknown[]).length) await repo!.upsert(t, seed[t] as unknown as Row[]);
       d = seed;
+    }
+    // Receitas mensais com o mesmo nome são a mesma: junta numa só antes de qualquer outra coisa.
+    const merge = mergeDuplicateIncomes(d);
+    if (merge.removeSources.length) {
+      await r.upsert('incomes', rows(merge.insert), { ignoreDuplicates: true });
+      if (merge.activate.length) await r.upsert('incomeSources', rows(merge.activate));
+      await r.remove('incomes', merge.removeIncomes);
+      await r.remove('incomeSources', merge.removeSources);
+      const gone = new Set(merge.removeIncomes);
+      const goneSrc = new Set(merge.removeSources);
+      const act = new Map(merge.activate.map((s) => [s.id, s]));
+      d = {
+        ...d,
+        incomeSources: d.incomeSources.filter((s) => !goneSrc.has(s.id)).map((s) => act.get(s.id) ?? s),
+        incomes: [...d.incomes.filter((i) => !gone.has(i.id)), ...merge.insert],
+      };
     }
     // Congela receitas dos meses já iniciados (histórico imutável).
     const created = materializeIncomes(d, currentMonth());
@@ -838,6 +861,10 @@ export const useStore = create<State>((set, get) => {
         ...(prev?.oneOffMonth ? { oneOffMonth: prev.oneOffMonth } : {}),
       };
       if (!src.name) return get().toast('Informe o nome da receita', 'error');
+      if (!src.oneOffMonth && incomeNameTaken(d, src.name, src.id)) {
+        get().toast(`Já existe uma receita chamada ${src.name}`, 'error');
+        throw new Error('duplicate-name');
+      }
       // Reativação: os meses em que ficou desativada recebem R$ 0 explícito (o passado não muda).
       const gap: Income[] = [];
       if (prev && !prev.active && src.active) {
@@ -863,13 +890,41 @@ export const useStore = create<State>((set, get) => {
         'Receita excluída',
       );
     },
-    async setIncome(sourceId, month, amountCents, receivedDate) {
+    async endIncome(sourceId, fromMonth) {
+      const d = get().data;
+      const src = d.incomeSources.find((s) => s.id === sourceId);
+      if (!src) return;
+      // Só ficam os valores já recebidos em meses anteriores; o resto é apagado de vez.
+      const mine = d.incomes.filter((i) => i.sourceId === sourceId);
+      const keep = mine.filter((i) => i.month < fromMonth && !!i.receivedDate);
+      const gone = mine.filter((i) => !keep.includes(i)).map((i) => i.id);
+      if (!keep.length) {
+        await commit({ remove: { incomes: gone, incomeSources: [sourceId] } }, 'Receita excluída');
+        return;
+      }
+      // Fonte inativa só para exibir o histórico recebido; não é mais prevista nem listada para edição.
+      await commit({ upsert: { incomeSources: rows([{ ...src, active: false }]) }, remove: { incomes: gone } }, `Receita excluída a partir de ${monthLabel(fromMonth)}`);
+    },
+    async setIncome(sourceId, month, amountCents, receivedDate, scope = 'forward') {
       if (amountCents < 0) return get().toast('Valor inválido', 'error');
       const d = get().data;
       const prev = d.incomes.find((i) => i.sourceId === sourceId && i.month === month);
       // Congela os meses intermediários antes de mudar a referência, para não alterar o passado.
       const fill = materializeIncomes({ ...d, incomeSources: d.incomeSources.filter((s) => s.id === sourceId) }, addMonths(month, -1)).filter((x) => x.month < month);
       const rec = { id: prev?.id ?? uid(), createdAt: prev?.createdAt ?? nowISO(), sourceId, month, amountCents, receivedDate };
+      if (scope === 'month') {
+        // Só este mês: o mês seguinte fica registrado com o valor antigo, que segue como referência.
+        const next = addMonths(month, 1);
+        const oldRef =
+          prev ??
+          d.incomes.filter((i) => i.sourceId === sourceId && i.month < month).sort((a, b) => (a.month < b.month ? 1 : -1))[0];
+        const keep: Income[] =
+          oldRef && !d.incomes.some((i) => i.sourceId === sourceId && i.month === next)
+            ? [{ id: uid(), createdAt: nowISO(), sourceId, month: next, amountCents: oldRef.amountCents, receivedDate: null }]
+            : [];
+        await commit({ insertOnly: { incomes: rows([...fill, ...keep]) }, upsert: { incomes: rows([rec]) } }, amountCents === 0 ? `Receita excluída só de ${monthLabel(month)}` : `Receita salva só para ${monthLabel(month)}`);
+        return;
+      }
       // Meses futuros ainda não recebidos passam a acompanhar este novo valor.
       const after = month > currentMonth() ? month : currentMonth();
       const stale = d.incomes.filter((i) => i.sourceId === sourceId && i.month > after && !i.receivedDate).map((i) => i.id);
@@ -880,6 +935,20 @@ export const useStore = create<State>((set, get) => {
       if (!name.trim()) return get().toast(oneOff ? 'Informe de onde veio o dinheiro' : 'Informe o nome da receita', 'error');
       if (amountCents <= 0) return get().toast('Informe o valor da receita', 'error');
       const d = get().data;
+      // Mesmo nome = mesma receita. Se ela não aparece neste mês (excluída ou zerada), volta a valer
+      // a partir daqui com o novo valor, mantendo o histórico. Se já aparece, não duplica.
+      const existing = oneOff ? undefined : findIncomeByName(d, name);
+      if (existing) {
+        if (incomeLines(d, month).some((l) => l.source.id === existing.id)) {
+          get().toast(`${existing.name} já está em ${monthLabel(month)}. Toque nela para alterar o valor.`, 'error');
+          throw new Error('duplicate-name');
+        }
+        if (!existing.active || existing.responsible !== responsible) {
+          await commit({ upsert: { incomeSources: rows([{ ...existing, active: true, responsible }]) } });
+        }
+        await get().setIncome(existing.id, month, amountCents, receivedDate, 'forward');
+        return;
+      }
       const src: IncomeSource = {
         id: uid(),
         createdAt: nowISO(),

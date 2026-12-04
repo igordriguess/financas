@@ -1,11 +1,11 @@
 import { useMemo, useState } from 'react';
-import { Check, CheckCircle2, CircleDashed, Info, Pencil, Plus, PowerOff, Repeat, Sparkles, Trash2, Wallet } from 'lucide-react';
+import { Check, CheckCircle2, CircleDashed, Info, Plus, Repeat, Sparkles, Trash2, Wallet } from 'lucide-react';
 import { useStore } from '../store/useStore';
-import { incomeLines, type IncomeLine } from '../domain/finance';
+import { incomeLines, incomeNameTaken, type IncomeLine } from '../domain/finance';
 import { PEOPLE, PERSON_LABEL, type IncomeSource, type Person } from '../domain/types';
 import { brl } from '../lib/money';
-import { addMonths, cmpMonth, dateInMonth, daysInMonth, fmtDate, monthLabel, monthOf, monthShort, todayISO } from '../lib/months';
-import { Badge, Button, Card, EmptyState, Field, IconButton, Input, ListRow, Money, MoneyInput, MonthSwitcher, PageHeader, Segmented, SectionTitle, Sheet, cx, useResetOnOpen } from '../components/ui';
+import { addMonths, cmpMonth, dateInMonth, fmtDate, monthLabel, monthOf, monthShort, todayISO } from '../lib/months';
+import { Badge, Button, Card, EmptyState, Field, Input, ListRow, Money, MoneyInput, MonthSwitcher, PageHeader, Segmented, SectionTitle, Sheet, cx, useResetOnOpen } from '../components/ui';
 import { PersonGlyph, PersonTag } from '../components/people';
 
 export function IncomesPage() {
@@ -29,7 +29,6 @@ export function IncomesPage() {
       setToggling(null);
     }
   }
-  const inactive = data.incomeSources.filter((s) => !s.active && !s.oneOffMonth);
 
   return (
     <div className="animate-fade-in">
@@ -81,12 +80,11 @@ export function IncomesPage() {
                       <Money cents={l.amountCents} className="text-[15px] font-semibold text-slate-900 dark:text-white" />
                       {l.projected && <Badge tone="amber">previsto</Badge>}
                       {l.source.oneOffMonth && <Badge tone="green">dinheiro extra</Badge>}
-                      {!l.source.active && <Badge>inativa</Badge>}
                     </div>
                   }
                 />
               </div>
-              {!l.source.oneOffMonth && !l.missing && (
+              {!l.missing && (
                 <button
                   onClick={() => void toggleReceived(l)}
                   disabled={toggling === l.source.id}
@@ -110,38 +108,23 @@ export function IncomesPage() {
         <HistoryTable />
       </Card>
 
-      {inactive.length > 0 && (
-        <>
-          <SectionTitle>Receitas desativadas</SectionTitle>
-          <Card>
-            {inactive.map((s, i) => (
-              <div key={s.id} className={cx(i > 0 && 'border-t border-slate-100 dark:border-ink-700')}>
-                <ListRow
-                  onClick={() => setSourceForm({ open: true, source: s })}
-                  title={s.name}
-                  subtitle={PERSON_LABEL[s.responsible]}
-                  right={<span className="text-[14px] font-semibold text-brand-500">Editar ou excluir</span>}
-                />
-              </div>
-            ))}
-          </Card>
-        </>
-      )}
-
-      <IncomeSheet line={editing} onClose={() => setEditing(null)} onEditSource={(s) => (setEditing(null), setSourceForm({ open: true, source: s }))} />
+      <IncomeSheet line={editing} onClose={() => setEditing(null)} />
       <SourceSheet open={sourceForm.open} source={sourceForm.source} onClose={() => setSourceForm({ open: false })} />
     </div>
   );
 }
 
-/** Recebida: data de recebimento registrada, ou dinheiro extra (já entra como recebido). */
-const isReceived = (l: IncomeLine) => !!l.record?.receivedDate || !!l.source.oneOffMonth;
+/** Recebida: só quando marcada no ✓ (data de recebimento registrada). */
+const isReceived = (l: IncomeLine) => !!l.record?.receivedDate;
 
 function HistoryTable() {
   const data = useStore((s) => s.data);
   const month = useStore((s) => s.month);
   const months = [-5, -4, -3, -2, -1, 0].map((n) => addMonths(month, n));
-  const sources = data.incomeSources.filter((s) => !s.oneOffMonth && (s.active || data.incomes.some((i) => i.sourceId === s.id))).sort((a, b) => a.sortOrder - b.sortOrder);
+  // Só receitas com algum valor registrado nos meses exibidos: uma fonte sem valor não tem histórico.
+  const sources = data.incomeSources
+    .filter((s) => !s.oneOffMonth && data.incomes.some((i) => i.sourceId === s.id && i.amountCents > 0 && months.includes(i.month)))
+    .sort((a, b) => a.sortOrder - b.sortOrder);
   if (!sources.length) return <p className="text-sm text-slate-500">Sem histórico.</p>;
   return (
     <div className="space-y-4">
@@ -170,22 +153,63 @@ function HistoryTable() {
   );
 }
 
-function IncomeSheet({ line, onClose, onEditSource }: { line: IncomeLine | null; onClose: () => void; onEditSource: (s: IncomeSource) => void }) {
+function IncomeSheet({ line, onClose }: { line: IncomeLine | null; onClose: () => void }) {
   const month = useStore((s) => s.month);
   const setIncome = useStore((s) => s.setIncome);
+  const saveSource = useStore((s) => s.saveIncomeSource);
+  const endIncome = useStore((s) => s.endIncome);
   const data = useStore((s) => s.data);
+  const del = useStore((s) => s.deleteIncomeSource);
+  const confirm = useStore((s) => s.confirm);
   const [busy, setBusy] = useState(false);
+  const [askScope, setAskScope] = useState(false);
+  const [askDelete, setAskDelete] = useState(false);
   const [f, setF] = useResetOnOpen(!!line, () => ({
     amount: line?.amountCents ?? 0,
+    name: line?.source.name ?? '',
+    responsible: (line?.source.responsible ?? 'igor') as Person,
   }));
   if (!line) return null;
-  const laterRecords = data.incomes.filter((i) => i.sourceId === line.source.id && cmpMonth(i.month, month) > 0).length;
+  const source = line.source;
+  const once = !!source.oneOffMonth;
+  // Histórico é preservado: só dá para excluir do mês atual em diante.
+  const canDelete = cmpMonth(month, monthOf(todayISO())) >= 0;
+  const personOptions = PEOPLE.map((p) => ({ value: p, label: <span className="inline-flex items-center gap-1.5"><PersonGlyph who={p} size={17} />{PERSON_LABEL[p]}</span>, ariaLabel: PERSON_LABEL[p] }));
+  const amountChanged = f.amount !== line.amountCents;
+  const nameTaken = !once && incomeNameTaken(data, f.name, source.id);
 
-  async function save() {
+  function onSave() {
+    // Receita mensal com valor alterado: pergunta se vale só para este mês ou também para os próximos.
+    if (!once && amountChanged) setAskScope(true);
+    else void save('forward');
+  }
+
+  async function removeFrom(scope: 'forward' | 'month') {
+    setAskDelete(false);
     setBusy(true);
     try {
+      // Só este mês: fica R$ 0 aqui e o mês seguinte mantém o valor atual. Senão, encerra a receita a partir daqui.
+      if (scope === 'month') await setIncome(source.id, month, 0, null, 'month');
+      else await endIncome(source.id, month);
+      onClose();
+    } catch {
+      /* toast */
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function save(scope: 'forward' | 'month') {
+    setAskScope(false);
+    setBusy(true);
+    try {
+      if (f.name.trim() !== source.name || f.responsible !== source.responsible) {
+        await saveSource({ ...source, name: f.name, responsible: f.responsible, id: source.id });
+      }
       // Recebido/a receber é marcado só pelo ✓ da lista: aqui o estado atual é mantido.
-      await setIncome(line!.source.id, month, f.amount, line!.record?.receivedDate ?? null);
+      if (!line!.record || amountChanged) {
+        await setIncome(source.id, month, f.amount, line!.record?.receivedDate ?? null, scope);
+      }
       onClose();
     } catch {
       /* toast */
@@ -195,19 +219,82 @@ function IncomeSheet({ line, onClose, onEditSource }: { line: IncomeLine | null;
   }
 
   return (
-    <Sheet open onClose={onClose} title={line.source.name} footer={<Button size="lg" className="w-full" loading={busy} onClick={save}>Salvar {monthLabel(month)}</Button>}>
-      <div className="space-y-4">
+    <Sheet
+      open
+      onClose={onClose}
+      title={once ? 'Editar dinheiro extra' : 'Editar receita'}
+      footer={
+        <Button size="lg" className="w-full" loading={busy} disabled={!f.name.trim() || nameTaken} onClick={onSave}>
+          Salvar
+        </Button>
+      }
+    >
+      {askScope && (
+        <Sheet open onClose={() => setAskScope(false)} title="Atualizar quais meses?" size="sm">
+          <p className="text-[15px] leading-relaxed text-slate-600 dark:text-slate-300">
+            O valor de {source.name} passa de {brl(line.amountCents)} para {brl(f.amount)}.
+          </p>
+          <div className="mt-5 flex flex-col gap-2 pb-2">
+            <Button size="lg" onClick={() => void save('forward')} autoFocus>
+              {monthLabel(month)} e os próximos meses
+            </Button>
+            <Button variant="secondary" size="lg" onClick={() => void save('month')}>
+              Só {monthLabel(month)}
+            </Button>
+            <Button variant="ghost" size="lg" onClick={() => setAskScope(false)}>
+              Cancelar
+            </Button>
+          </div>
+        </Sheet>
+      )}
+      <div className="space-y-6">
         <div className="rounded-3xl bg-slate-50 py-5 dark:bg-ink-900">
           <p className="mb-1 text-center text-[13px] text-slate-500">Valor de {monthLabel(month)}</p>
-          <MoneyInput big autoFocus value={f.amount} onChange={(amount) => setF({ ...f, amount })} />
+          <MoneyInput big value={f.amount} onChange={(amount) => setF({ ...f, amount })} />
         </div>
-        <p className="rounded-2xl bg-brand-50 p-3 text-[13px] text-brand-700 dark:bg-brand-500/10 dark:text-brand-100">
-          {line.source.oneOffMonth ? `Dinheiro extra: entra só em ${monthLabel(month)} e não se repete nos meses seguintes.` : <>O valor vale para {monthLabel(month)} e passa a ser a referência dos meses seguintes{laterRecords ? ` (exceto ${laterRecords} mês(es) futuros já registrados)` : ''}. Meses anteriores não mudam.</>}
-        </p>
-        <Button variant="ghost" icon={Pencil} className="w-full" onClick={() => onEditSource(line.source)}>
-          Editar
-        </Button>
+
+        <Field label={once ? 'De onde veio?' : 'Nome da receita'} error={nameTaken ? 'Já existe uma receita com esse nome' : null}>
+          <Input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder={once ? 'Ex.: Freela, venda, reembolso' : 'Ex.: Salário, aluguel'} maxLength={50} enterKeyHint="done" />
+        </Field>
+
+        <Field label={once ? 'Quem recebeu' : 'Responsável'}>
+          <Segmented value={f.responsible} onChange={(responsible) => setF({ ...f, responsible })} options={personOptions} />
+        </Field>
+
+        {canDelete && (
+          <button
+            type="button"
+            className="flex w-full items-center justify-center gap-2 rounded-2xl py-3 text-[15px] font-semibold text-expense press:bg-expense-soft dark:press:bg-red-500/15"
+            onClick={async () => {
+              if (!once) return setAskDelete(true);
+              // Dinheiro extra só existe neste mês: excluir remove o lançamento inteiro.
+              if (await confirm({ title: `Excluir ${source.name}?`, message: `Sai de ${monthLabel(month)}. Os outros meses não mudam.`, confirmText: 'Excluir', danger: true })) {
+                await del(source.id);
+                onClose();
+              }
+            }}
+          >
+            <Trash2 size={18} /> Excluir receita
+          </button>
+        )}
       </div>
+
+      {askDelete && (
+        <Sheet open onClose={() => setAskDelete(false)} title={`Excluir ${source.name} de quais meses?`} size="sm">
+          <p className="text-[15px] leading-relaxed text-slate-600 dark:text-slate-300">Os meses anteriores a {monthLabel(month)} continuam como estão.</p>
+          <div className="mt-5 flex flex-col gap-2 pb-2">
+            <Button variant="danger" size="lg" onClick={() => void removeFrom('month')}>
+              Só {monthLabel(month)}
+            </Button>
+            <Button variant="danger" size="lg" onClick={() => void removeFrom('forward')}>
+              {monthLabel(month)} e os próximos meses
+            </Button>
+            <Button variant="ghost" size="lg" onClick={() => setAskDelete(false)}>
+              Cancelar
+            </Button>
+          </div>
+        </Sheet>
+      )}
     </Sheet>
   );
 }
@@ -219,11 +306,8 @@ const KINDS = [
 
 function SourceSheet({ open, source, onClose }: { open: boolean; source?: IncomeSource; onClose: () => void }) {
   const save = useStore((s) => s.saveIncomeSource);
-  const remove = useStore((s) => s.removeIncomeSource);
-  const del = useStore((s) => s.deleteIncomeSource);
-  const data = useStore((s) => s.data);
-  const confirm = useStore((s) => s.confirm);
   const addIncome = useStore((s) => s.addIncome);
+  const data = useStore((s) => s.data);
   const month = useStore((s) => s.month);
   const [busy, setBusy] = useState(false);
   const [f, setF] = useResetOnOpen(open, () => ({
@@ -232,17 +316,18 @@ function SourceSheet({ open, source, onClose }: { open: boolean; source?: Income
     active: source?.active ?? true,
     kind: (source?.oneOffMonth ? 'once' : 'monthly') as 'monthly' | 'once',
     amount: 0,
-    date: monthOf(todayISO()) === month ? todayISO() : dateInMonth(month, 1),
   }));
   const isNew = !source;
+  // Nova receita com nome de uma já cadastrada reaproveita a mesma (tratado no store, sem aviso aqui).
+  const nameTaken = !isNew && f.kind !== 'once' && incomeNameTaken(data, f.name, source?.id);
   const once = f.kind === 'once';
 
   async function submit() {
     setBusy(true);
     try {
       if (isNew) {
-        const receivedDate = f.date || dateInMonth(month, 1);
-        await addIncome({ name: f.name, responsible: f.responsible, month, amountCents: f.amount, receivedDate, oneOff: once });
+        // Toda receita nova nasce "a receber": só o ✓ da lista marca como recebida.
+        await addIncome({ name: f.name, responsible: f.responsible, month, amountCents: f.amount, receivedDate: null, oneOff: once });
       }
       else await save({ ...source, name: f.name, responsible: f.responsible, active: f.active, id: source?.id });
       onClose();
@@ -253,7 +338,7 @@ function SourceSheet({ open, source, onClose }: { open: boolean; source?: Income
     }
   }
   const personOptions = PEOPLE.map((p) => ({ value: p, label: <span className="inline-flex items-center gap-1.5"><PersonGlyph who={p} size={17} />{PERSON_LABEL[p]}</span>, ariaLabel: PERSON_LABEL[p] }));
-  const submitLabel = isNew ? 'Adicionar' : 'Salvar alterações';
+  const submitLabel = isNew ? 'Adicionar' : 'Salvar';
 
   return (
     <Sheet
@@ -261,24 +346,9 @@ function SourceSheet({ open, source, onClose }: { open: boolean; source?: Income
       onClose={onClose}
       title={source ? (source.oneOffMonth ? 'Editar dinheiro extra' : 'Editar receita') : 'Nova receita'}
       footer={
-        <div className="flex gap-2">
-          {source?.active && !source.oneOffMonth && (
-            <IconButton
-              icon={PowerOff}
-              label="Desativar receita"
-              className="h-14 w-14 rounded-2xl bg-expense-soft text-expense dark:bg-red-500/15"
-              onClick={async () => {
-                if (await confirm({ title: `Desativar ${source.name}?`, message: 'Ela deixa de ser prevista nos próximos meses. O histórico é mantido.', confirmText: 'Desativar', danger: true })) {
-                  await remove(source.id);
-                  onClose();
-                }
-              }}
-            />
-          )}
-          <Button size="lg" className="flex-1" loading={busy} disabled={!f.name.trim() || (isNew && f.amount <= 0)} onClick={submit}>
-            {submitLabel}
-          </Button>
-        </div>
+        <Button size="lg" className="w-full" loading={busy} disabled={!f.name.trim() || nameTaken || (isNew && f.amount <= 0)} onClick={submit}>
+          {submitLabel}
+        </Button>
       }
     >
       <div className="space-y-6">
@@ -321,7 +391,10 @@ function SourceSheet({ open, source, onClose }: { open: boolean; source?: Income
         )}
 
         {/* Descrição */}
-        <Field label={once ? 'De onde veio?' : 'Nome da receita'}>
+        <Field
+          label={once ? 'De onde veio?' : 'Nome da receita'}
+          error={nameTaken && !isNew ? 'Já existe uma receita com esse nome' : null}
+        >
           <Input
             value={f.name}
             onChange={(e) => setF({ ...f, name: e.target.value })}
@@ -334,12 +407,6 @@ function SourceSheet({ open, source, onClose }: { open: boolean; source?: Income
         <Field label={once ? 'Quem recebeu' : 'Responsável'}>
           <Segmented value={f.responsible} onChange={(responsible) => setF({ ...f, responsible })} options={personOptions} />
         </Field>
-
-        {isNew && (
-          <Field label="Recebido em">
-            <Input type="date" value={f.date} min={dateInMonth(month, 1)} max={dateInMonth(month, daysInMonth(month))} onChange={(e) => setF({ ...f, date: e.target.value })} />
-          </Field>
-        )}
 
         {source && !source.active && (
           <Field label="Status">
@@ -357,33 +424,10 @@ function SourceSheet({ open, source, onClose }: { open: boolean; source?: Income
         {isNew && (
           <p className="flex items-start gap-2.5 rounded-2xl bg-slate-50 p-3.5 text-[13px] leading-snug text-slate-600 dark:bg-ink-900 dark:text-slate-300">
             <Info size={17} className="mt-px shrink-0 text-slate-400" />
-            {once ? `Entra como recebido em ${monthLabel(month)} e não se repete nos meses seguintes.` : `O valor se repete todo mês a partir de ${monthLabel(month)}. Se mudar em algum mês, é só tocar na receita e alterar.`}
+            {once ? `Vale só para ${monthLabel(month)} e não se repete nos meses seguintes.` : `O valor se repete todo mês a partir de ${monthLabel(month)}.`} Quando o dinheiro cair na conta, toque no ✓ da lista para marcar como recebido.
           </p>
         )}
 
-        {source && (
-          <button
-            type="button"
-            className="flex w-full items-center justify-center gap-2 rounded-2xl py-3 text-[15px] font-semibold text-expense press:bg-expense-soft dark:press:bg-red-500/15"
-            onClick={async () => {
-              const count = data.incomes.filter((i) => i.sourceId === source.id && i.amountCents > 0).length;
-              const ok = await confirm({
-                title: `Excluir ${source.name}?`,
-                message: count
-                  ? `Ela some do app junto com ${count === 1 ? 'o valor registrado' : `os ${count} valores registrados`}, inclusive de meses passados. Os saldos desses meses vão mudar. Não dá para desfazer.`
-                  : 'Ela some do app. Não dá para desfazer.',
-                confirmText: 'Excluir',
-                danger: true,
-              });
-              if (ok) {
-                await del(source.id);
-                onClose();
-              }
-            }}
-          >
-            <Trash2 size={18} /> Excluir receita
-          </button>
-        )}
       </div>
     </Sheet>
   );

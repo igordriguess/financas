@@ -223,15 +223,70 @@ export function incomeLines(d: FinanceData, month: Month, current: Month = month
         if (source.oneOffMonth !== month) return null;
         return { source, amountCents: record?.amountCents ?? 0, record, projected: false, missing: false };
       }
+      // R$ 0 não recebido = receita excluída só naquele mês (ou mês em que ficou desativada).
+      if (record && record.amountCents === 0 && !record.receivedDate) return null;
       if (record) return { source, amountCents: record.amountCents, record, projected: month > current && !record.receivedDate, missing: false };
       if (!source.active) return null;
       const prev = d.incomes
         .filter((i) => i.sourceId === source.id && i.month < month)
         .sort((a, b) => cmpMonth(b.month, a.month))[0];
       if (prev) return { source, amountCents: prev.amountCents, record: null, projected: true, missing: false };
+      // Sem valor anterior: a receita ainda não existia neste mês se só tem valores depois dele
+      // ou se foi cadastrada depois dele. Não aparece em meses passados.
+      const hasLater = d.incomes.some((i) => i.sourceId === source.id && i.month > month);
+      if (hasLater || (source.createdAt && monthOf(source.createdAt) > month)) return null;
       return { source, amountCents: 0, record: null, projected: false, missing: true };
     })
     .filter((x): x is IncomeLine => x !== null);
+}
+
+/**
+ * Já existe outra receita mensal com este nome (sem diferenciar maiúsculas, acentos e espaços)?
+ * Dinheiro extra fica de fora: o mesmo "Freela" pode aparecer em meses diferentes.
+ */
+export function incomeNameTaken(d: FinanceData, name: string, exceptId?: string): boolean {
+  const n = normName(name);
+  return !!n && d.incomeSources.some((s) => s.id !== exceptId && !s.oneOffMonth && normName(s.name) === n);
+}
+/** Receita mensal já cadastrada com este nome (mesma regra de comparação de `incomeNameTaken`). */
+export function findIncomeByName(d: FinanceData, name: string): IncomeSource | undefined {
+  const n = normName(name);
+  return n ? d.incomeSources.find((s) => !s.oneOffMonth && normName(s.name) === n) : undefined;
+}
+const normName = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').trim().replace(/\s+/g, ' ').toLowerCase();
+
+/**
+ * Receitas mensais com o mesmo nome são a mesma receita: junta tudo na que tem mais valores
+ * registrados. Os meses que só a duplicada tem passam para a principal (com id novo);
+ * a duplicada e os valores dela são apagados.
+ */
+export function mergeDuplicateIncomes(d: FinanceData): { insert: Income[]; removeIncomes: string[]; removeSources: string[]; activate: IncomeSource[] } {
+  const out = { insert: [] as Income[], removeIncomes: [] as string[], removeSources: [] as string[], activate: [] as IncomeSource[] };
+  const groups = new Map<string, IncomeSource[]>();
+  for (const s of d.incomeSources) {
+    if (s.oneOffMonth) continue;
+    const k = normName(s.name);
+    groups.set(k, [...(groups.get(k) ?? []), s]);
+  }
+  const recsOf = (id: string) => d.incomes.filter((i) => i.sourceId === id);
+  for (const group of groups.values()) {
+    if (group.length < 2) continue;
+    const ranked = group.slice().sort((a, b) => recsOf(b.id).length - recsOf(a.id).length || (a.createdAt < b.createdAt ? -1 : 1));
+    const keeper = ranked[0];
+    const months = new Set(recsOf(keeper.id).map((i) => i.month));
+    for (const dup of ranked.slice(1)) {
+      for (const r of recsOf(dup.id)) {
+        if (!months.has(r.month)) {
+          out.insert.push({ ...r, id: uid(), sourceId: keeper.id });
+          months.add(r.month);
+        }
+        out.removeIncomes.push(r.id);
+      }
+      out.removeSources.push(dup.id);
+    }
+    if (!keeper.active && group.some((s) => s.active)) out.activate.push({ ...keeper, active: true });
+  }
+  return out;
 }
 
 /**
@@ -388,8 +443,8 @@ export function monthSummary(d: FinanceData, m: Month, today = todayISO()): Mont
   const reserve = d.reserveEntries.filter((r) => r.source === 'balance' && monthOf(r.date) === m);
   const reserveIn = sum(reserve.filter((r) => r.amountCents > 0).map((r) => r.amountCents));
   const reserveOut = -sum(reserve.filter((r) => r.amountCents < 0).map((r) => r.amountCents));
-  // Receita pontual (dinheiro extra) já entra como recebida.
-  const incomeReceived = sum(inc.filter((l) => !!l.record?.receivedDate || !!l.source.oneOffMonth).map((l) => l.amountCents));
+  // Só conta como recebida a receita marcada no ✓ (inclusive dinheiro extra).
+  const incomeReceived = sum(inc.filter((l) => !!l.record?.receivedDate).map((l) => l.amountCents));
   const cardIds = new Set([...d.installments.filter((i) => i.invoiceMonth === m).map((i) => i.cardId), ...cardBills.map((b) => b.bill.cardId!)]);
   let creditPaid = 0;
   for (const id of cardIds) {

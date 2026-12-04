@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  incomeNameTaken,
+  mergeDuplicateIncomes,
   validateExpense,
   forecast,
   cardBillLines,
@@ -181,6 +183,35 @@ describe('receitas', () => {
     incomeSources: [{ id: 's', createdAt: '', name: 'Pagamento Igor', responsible: 'igor', sortOrder: 0, active: true }],
     incomes: [{ id: 'i1', createdAt: '', sourceId: 's', month: '2026-11', amountCents: 500000, receivedDate: null }],
   });
+  it('receita criada depois não aparece em meses anteriores', () => {
+    const d = base();
+    d.incomeSources.push({ id: 'n', createdAt: '2026-12-03T10:00:00Z', name: 'Nova', responsible: 'igor', sortOrder: 1, active: true });
+    expect(incomeLines(d, '2026-11').map((l) => l.source.id)).toEqual(['s']);
+    expect(incomeLines(d, '2026-12').map((l) => l.source.id)).toEqual(['s', 'n']);
+    d.incomes.push({ id: 'i9', createdAt: '', sourceId: 'n', month: '2026-12', amountCents: 1000, receivedDate: null });
+    d.incomeSources[1].createdAt = '';
+    expect(incomeLines(d, '2026-11').map((l) => l.source.id)).toEqual(['s']);
+  });
+  it('junta receitas mensais com o mesmo nome', () => {
+    const d = base();
+    d.incomeSources.push({ id: 'dup', createdAt: '2026-12-01', name: 'pagamento igor ', responsible: 'igor', sortOrder: 1, active: true });
+    d.incomes.push({ id: 'x2', createdAt: '', sourceId: 'dup', month: '2026-12', amountCents: 700000, receivedDate: null });
+    // Empate em registros: fica a mais antiga ('s'); dezembro da duplicada passa para ela.
+    const m = mergeDuplicateIncomes(d);
+    expect(m.removeSources).toEqual(['dup']);
+    expect(m.removeIncomes).toEqual(['x2']);
+    expect(m.insert.map((i) => [i.sourceId, i.month, i.amountCents])).toEqual([['s', '2026-12', 700000]]);
+    // Fonte sem nenhum valor é simplesmente removida.
+    const e = base();
+    e.incomeSources.push({ id: 'vazia', createdAt: '2026-12-01', name: 'Pagamento Igor', responsible: 'igor', sortOrder: 1, active: true });
+    expect(mergeDuplicateIncomes(e)).toMatchObject({ removeSources: ['vazia'], insert: [], removeIncomes: [] });
+  });
+  it('não permite duas receitas mensais com o mesmo nome', () => {
+    const d = base();
+    expect(incomeNameTaken(d, '  pagamento  IGOR ')).toBe(true);
+    expect(incomeNameTaken(d, 'Pagamento Igor', 's')).toBe(false);
+    expect(incomeNameTaken(d, 'Pagamento CCM')).toBe(false);
+  });
   it('mês seguinte repete o último valor como previsão', () => {
     const l = incomeLines(base(), '2026-12')[0];
     expect(l.amountCents).toBe(500000);
@@ -210,7 +241,8 @@ describe('receitas', () => {
     d.incomes.push({ id: 'i3', createdAt: '', sourceId: 'x', month: '2026-11', amountCents: 80000, receivedDate: '2026-11-10' });
     expect(incomeLines(d, '2026-11', '2026-11').reduce((a, l) => a + l.amountCents, 0)).toBe(580000);
     expect(incomeLines(d, '2026-12', '2026-11').map((l) => l.source.id)).toEqual(['s']);
-    expect(incomeLines(d, '2026-10', '2026-11').map((l) => l.source.id)).toEqual(['s']);
+    // Antes do primeiro valor, nenhuma das duas existia.
+    expect(incomeLines(d, '2026-10', '2026-11').map((l) => l.source.id)).toEqual([]);
     expect(materializeIncomes(d, '2027-01').every((c) => c.sourceId === 's')).toBe(true);
   });
 });
