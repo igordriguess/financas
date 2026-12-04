@@ -1,9 +1,13 @@
 import { useMemo, useState } from 'react';
-import { Plus, Tags, Trash2 } from 'lucide-react';
+import { ChevronRight, Plus, Tags, Trash2 } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 import { useStore } from '../store/useStore';
 import { categoryUsage } from '../domain/finance';
 import type { Category } from '../domain/types';
 import { Button, Card, EmptyState, Field, Input, ListRow, PageHeader, Select, Sheet, cx, useResetOnOpen } from '../components/ui';
+import { brl } from '../lib/money';
+import { fmtDate } from '../lib/months';
+import { PersonTag } from '../components/people';
 import { CATEGORY_COLORS, CATEGORY_ICONS, CategoryIcon, ICON_LABELS } from '../components/icons';
 
 export function CategoriesPage() {
@@ -46,6 +50,18 @@ function CategorySheet({ open, cat, onClose }: { open: boolean; cat?: Category; 
   const [target, setTarget] = useState('');
   const usage = cat ? categoryUsage(data, cat.id) : { expenses: 0, bills: 0 };
   const others = data.categories.filter((c) => c.id !== cat?.id && !c.archivedAt);
+  const openExpense = useStore((s) => s.openExpense);
+  const nav = useNavigate();
+  /** Lançamentos e contas fixas que usam a categoria, para poder abrir e editar antes de excluir. */
+  const usedExpenses = useMemo(
+    () => (cat && delOpen ? data.expenses.filter((e) => e.categoryId === cat.id).sort((a, b) => b.date.localeCompare(a.date)) : []),
+    [data.expenses, cat, delOpen],
+  );
+  const usedBills = useMemo(() => (cat && delOpen ? data.bills.filter((b) => b.categoryId === cat.id) : []), [data.bills, cat, delOpen]);
+  const closeAll = () => {
+    setDelOpen(false);
+    onClose();
+  };
 
   async function save() {
     await saveCategory({ ...cat, ...f, id: cat?.id });
@@ -136,8 +152,40 @@ function CategorySheet({ open, cat, onClose }: { open: boolean; cat?: Category; 
         }
       >
         <p className="mb-4 text-[15px] text-slate-600 dark:text-slate-300">
-          Esta categoria possui {usage.expenses} lançamento(s){usage.bills ? ` e ${usage.bills} conta(s) fixa(s)` : ''}. Escolha para qual categoria eles serão movidos antes da exclusão.
+          Esta categoria possui {usage.expenses} lançamento(s){usage.bills ? ` e ${usage.bills} conta(s) fixa(s)` : ''}. Toque em um item para editar ou escolha para qual categoria eles serão movidos antes da exclusão.
         </p>
+        {(usedExpenses.length > 0 || usedBills.length > 0) && (
+          <div className="mb-4 overflow-hidden rounded-2xl border border-slate-100 dark:border-ink-700">
+            {usedBills.map((b, i) => (
+              <div key={b.id} className={cx(i > 0 && 'border-t border-slate-100 dark:border-ink-700')}>
+                <ListRow
+                  onClick={() => {
+                    closeAll();
+                    nav(`/contas/${b.id}`);
+                  }}
+                  title={b.name}
+                  subtitle={`Conta fixa${b.archivedAt ? ' · arquivada' : ''}`}
+                  footer={<PersonTag who={b.responsible} />}
+                  right={<ChevronRight size={18} className="text-slate-400" />}
+                />
+              </div>
+            ))}
+            {usedExpenses.map((e, i) => (
+              <div key={e.id} className={cx((i > 0 || usedBills.length > 0) && 'border-t border-slate-100 dark:border-ink-700')}>
+                <ListRow
+                  onClick={() => {
+                    closeAll();
+                    openExpense(e.id);
+                  }}
+                  title={e.description || 'Lançamento'}
+                  subtitle={`Compra em ${fmtDate(e.date)} · ${brl(e.amountCents)}`}
+                  footer={<PersonTag who={e.responsible} />}
+                  right={<ChevronRight size={18} className="text-slate-400" />}
+                />
+              </div>
+            ))}
+          </div>
+        )}
         <Field label="Mover lançamentos para">
           <Select value={target} onChange={setTarget}>
             {others.map((c) => (
