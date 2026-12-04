@@ -4,8 +4,8 @@ import { useStore } from '../store/useStore';
 import { monthSummary, reserveBalance } from '../domain/finance';
 import type { ReserveEntry, ReserveSource } from '../domain/types';
 import { brl } from '../lib/money';
-import { currentMonth, fmtDate, monthLabel, monthOf, todayISO } from '../lib/months';
-import { Button, Card, EmptyState, Field, Input, ListRow, Money, MoneyInput, PageHeader, SectionTitle, Segmented, Sheet, cx, useResetOnOpen } from '../components/ui';
+import { fmtDate, monthLabel, monthOf, todayISO } from '../lib/months';
+import { Button, Card, EmptyState, Field, Input, ListRow, Money, MoneyInput, MonthSwitcher, PageHeader, SectionTitle, Segmented, Sheet, cx, useResetOnOpen } from '../components/ui';
 
 type Kind = 'in' | 'out';
 
@@ -20,7 +20,8 @@ export function ReservePage() {
   const confirm = useStore((s) => s.confirm);
   const [sheet, setSheet] = useState<Kind | null>(null);
   const balance = reserveBalance(data);
-  const cm = currentMonth();
+  /** Mês escolhido no seletor: os totais e o histórico mostram os movimentos dele. */
+  const cm = useStore((s) => s.month);
 
   const entries = useMemo(
     () => [...data.reserveEntries].sort((a, b) => (a.date === b.date ? b.createdAt.localeCompare(a.createdAt) : b.date.localeCompare(a.date))),
@@ -46,6 +47,7 @@ export function ReservePage() {
   return (
     <div className="animate-fade-in">
       <PageHeader back title="Reserva" subtitle="Dinheiro guardado do casal" />
+      <MonthSwitcher className="mb-4" />
 
       <Card className="overflow-hidden">
         <div className="bg-gradient-to-br from-emerald-500 to-emerald-700 p-5 text-white">
@@ -75,12 +77,14 @@ export function ReservePage() {
         </div>
       </Card>
 
-      <SectionTitle>Histórico</SectionTitle>
+      <SectionTitle>Histórico de {monthLabel(cm)}</SectionTitle>
       <Card>
         {entries.length === 0 ? (
           <EmptyState icon={PiggyBank} title="Nenhum movimento ainda" text="Guarde um valor para começar a reserva." action={<Button onClick={() => setSheet('in')}>Guardar valor</Button>} />
+        ) : thisMonth.length === 0 ? (
+          <p className="p-5 text-center text-sm text-slate-500">Nada guardado nem retirado em {monthLabel(cm)}.</p>
         ) : (
-          entries.map((e, i) => {
+          thisMonth.map((e, i) => {
             const kind: Kind = e.amountCents > 0 ? 'in' : 'out';
             return (
               <div key={e.id} className={cx(i > 0 && 'border-t border-slate-100 dark:border-ink-700')}>
@@ -100,7 +104,7 @@ export function ReservePage() {
           })
         )}
       </Card>
-      {entries.length > 0 && <p className="mt-2 px-1 text-[12px] text-slate-500">Toque em um movimento para excluí-lo.</p>}
+      {thisMonth.length > 0 && <p className="mt-2 px-1 text-[12px] text-slate-500">Toque em um movimento para excluí-lo.</p>}
 
       <ReserveSheet kind={sheet} balance={balance} onClose={() => setSheet(null)} />
     </div>
