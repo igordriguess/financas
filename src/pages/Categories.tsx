@@ -3,49 +3,28 @@ import { Plus, Tags, Trash2 } from 'lucide-react';
 import { useStore } from '../store/useStore';
 import { categoryUsage } from '../domain/finance';
 import type { Category } from '../domain/types';
-import { brl } from '../lib/money';
-import { monthOf } from '../lib/months';
 import { Button, Card, EmptyState, Field, Input, ListRow, PageHeader, Select, Sheet, cx, useResetOnOpen } from '../components/ui';
 import { CATEGORY_COLORS, CATEGORY_ICONS, CategoryIcon, ICON_LABELS } from '../components/icons';
 
 export function CategoriesPage() {
   const data = useStore((s) => s.data);
-  const month = useStore((s) => s.month);
   const [form, setForm] = useState<{ open: boolean; cat?: Category }>({ open: false });
   const cats = useMemo(() => data.categories.filter((c) => !c.archivedAt).sort((a, b) => a.name.localeCompare(b.name, 'pt-BR', { sensitivity: 'base' })), [data.categories]);
-  const monthTotals = useMemo(() => {
-    const m = new Map<string, { total: number; count: number }>();
-    for (const e of data.expenses) {
-      if (monthOf(e.date) !== month) continue;
-      const cur = m.get(e.categoryId) ?? { total: 0, count: 0 };
-      m.set(e.categoryId, { total: cur.total + e.amountCents, count: cur.count + 1 });
-    }
-    return m;
-  }, [data.expenses, month]);
 
   return (
     <div className="animate-fade-in">
-      <PageHeader back title="Categorias" subtitle="Compras do mês selecionado por categoria" actions={<Button size="sm" icon={Plus} onClick={() => setForm({ open: true })}>Nova</Button>} />
+      <PageHeader back title="Categorias" subtitle="Organize as categorias dos lançamentos" actions={<Button size="sm" icon={Plus} onClick={() => setForm({ open: true })}>Nova</Button>} />
       <Card>
         {cats.length === 0 ? (
           <EmptyState icon={Tags} title="Nenhuma categoria" action={<Button onClick={() => setForm({ open: true })}>Criar categoria</Button>} />
         ) : (
           cats.map((c, i) => {
-            const t = monthTotals.get(c.id);
-            const u = categoryUsage(data, c.id);
             return (
               <div key={c.id} className={cx(i > 0 && 'border-t border-slate-100 dark:border-ink-700')}>
                 <ListRow
                   onClick={() => setForm({ open: true, cat: c })}
                   left={<CategoryIcon icon={c.icon} color={c.color} size={42} />}
                   title={c.name}
-                  subtitle={`${u.expenses} lançamentos no total${u.bills ? ` · ${u.bills} contas fixas` : ''}`}
-                  right={
-                    <div>
-                      <p className="text-[15px] font-semibold tabular-nums text-slate-900 dark:text-white">{brl(t?.total ?? 0)}</p>
-                      <p className="text-[12px] text-slate-500">{t?.count ?? 0} no mês</p>
-                    </div>
-                  }
                 />
               </div>
             );
