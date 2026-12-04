@@ -370,11 +370,12 @@ function CreditDetail({ card }: { card: CardT }) {
                       }
                       subtitle={
                         <>
-                          <PersonTag who={l.bill.responsible} />
+                          Conta fixa
                           {l.total && l.total > 1 ? ` · ${l.index}/${l.total}` : ''}
                           {l.paid ? ' · paga' : ''}
                         </>
                       }
+                      footer={<PersonTag who={l.bill.responsible} />}
                       right={<Money cents={l.amountCents} className="text-[15px] font-semibold text-slate-900 dark:text-white" />}
                     />
                   </div>
@@ -391,16 +392,11 @@ function CreditDetail({ card }: { card: CardT }) {
                       title={e?.description || c?.name || 'Compra'}
                       subtitle={
                         <>
-                          {e ? fmtDate(e.date) : ''}
+                          {e ? `Compra em ${fmtDate(e.date).slice(0, 5)}` : ''}
                           {i.total > 1 ? ` · parcela ${i.number}/${i.total}` : ''}
-                          {e && (
-                            <>
-                              {' · '}
-                              <PersonTag who={e.responsible} />
-                            </>
-                          )}
                         </>
                       }
+                      footer={e ? <PersonTag who={e.responsible} /> : undefined}
                       right={<Money cents={i.amountCents} className="text-[15px] font-semibold text-slate-900 dark:text-white" />}
                     />
                   </div>

@@ -235,16 +235,15 @@ export function ExpensesPage() {
                         subtitle={
                           <>
                             {info.paid ? (
-                              <span className="text-income dark:text-income-dark">Paga{info.paidAt ? ` em ${fmtDate(info.paidAt)}` : ''}</span>
+                              <span className="text-income dark:text-income-dark">Paga{info.paidAt ? ` em ${fmtDate(info.paidAt).slice(0, 5)}` : ''}</span>
                             ) : (
                               <span className={cx(st === 'overdue' && 'font-semibold text-expense')}>
-                                {st === 'overdue' ? 'Venceu' : 'Vence'} {fmtDate(invoiceDueDate(card, month))}
+                                {st === 'overdue' ? 'Venceu em' : 'Vence em'} {fmtDate(invoiceDueDate(card, month)).slice(0, 5)}
                               </span>
                             )}
-                            {' · '}
-                            {items.length} {items.length === 1 ? 'item' : 'itens'}
                           </>
                         }
+                        footer={<PersonTag who={card.owner ?? 'casal'} />}
                         right={<Money cents={-sum} className={cx('whitespace-nowrap text-[15px] font-semibold', info.paid ? 'text-income line-through decoration-income/60 dark:text-income-dark' : 'text-slate-900 dark:text-white')} />}
                       />
                       <button
@@ -416,20 +415,21 @@ function ItemRow({
         subtitle={
           r.bill ? (
             <>
-              {c?.name} · <PersonTag who={e.responsible} />
+              {c?.name}
               {r.bill.total && r.bill.total > 1 ? ` · parcela ${r.bill.index}/${r.bill.total}` : ''} · conta fixa
             </>
           ) : inInvoice ? (
             <>
-              {c?.name} · <PersonTag who={e.responsible} />
-              {e.installments > 1 ? ` · parcela ${r.number}/${e.installments}` : ' · à vista'} · compra em {fmtDate(e.date)}
+              Compra em {fmtDate(e.date).slice(0, 5)}
+              {e.installments > 1 ? ` · parcela ${r.number}/${e.installments}` : ' · à vista'}
             </>
           ) : (
             <>
-              {c?.name} · <PersonTag who={e.responsible} /> · {card ? `${card.name}${card.deletedAt ? ' (removido)' : ''}` : PAYMENT_LABEL[e.method]}
+              Compra em {fmtDate(e.date).slice(0, 5)} · {card ? `${card.name}${card.deletedAt ? ' (removido)' : ''}` : PAYMENT_LABEL[e.method]}
             </>
           )
         }
+        footer={<PersonTag who={e.responsible} />}
         right={
           <div className="text-right">
             <Money

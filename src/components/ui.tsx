@@ -319,6 +319,7 @@ export function ListRow({
   left,
   title,
   subtitle,
+  footer,
   right,
   onClick,
   className,
@@ -326,6 +327,8 @@ export function ListRow({
   left?: ReactNode;
   title: ReactNode;
   subtitle?: ReactNode;
+  /** Terceira linha (ex.: responsável), abaixo do subtítulo. */
+  footer?: ReactNode;
   right?: ReactNode;
   onClick?: () => void;
   className?: string;
@@ -350,6 +353,7 @@ export function ListRow({
             {subtitle}
           </div>
         )}
+        {footer && <div className="mt-0.5 break-words text-[13px] leading-snug">{footer}</div>}
       </div>
       {right && <div className="shrink-0 text-right">{right}</div>}
     </Tag>

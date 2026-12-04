@@ -141,15 +141,18 @@ export function DashboardPage() {
               <span className="text-[34px] font-bold leading-none tracking-tight tabular-nums text-slate-900 dark:text-white">{brl(isDay ? dailyTotal : weeklyTotal)}</span>
               <span className="text-[15px] font-medium text-slate-500 dark:text-slate-400">{isDay ? 'por dia' : 'em 7 dias'}</span>
             </p>
-            <p className="mt-1.5 text-[13px] text-slate-500 dark:text-slate-400">
-              Débito: {daily.days} {daily.days === 1 ? 'dia' : 'dias'} até o pagamento em {fmtDate(daily.payday).slice(0, 5)} · Crédito: {daily.creditDays} {daily.creditDays === 1 ? 'dia' : 'dias'} até o fechamento em {fmtDate(daily.closing).slice(0, 5)}
-            </p>
             <div className="mt-4 grid grid-cols-2 gap-2.5">
-              <SpendTile dot="bg-income" label="Débito" value={isDay ? daily.debitPerDay : daily.debitPerWeek} />
+              <SpendTile
+                dot="bg-income"
+                label="Débito"
+                value={isDay ? daily.debitPerDay : daily.debitPerWeek}
+                note={`${daily.days} ${daily.days === 1 ? 'dia' : 'dias'} até o pagamento em ${fmtDate(daily.payday).slice(0, 5)}`}
+              />
               <SpendTile
                 dot="bg-brand-500"
                 label="Crédito"
                 value={isDay ? daily.creditPerDay : daily.creditPerWeek}
+                note={`${daily.creditDays} ${daily.creditDays === 1 ? 'dia' : 'dias'} até o fechamento em ${fmtDate(daily.closing).slice(0, 5)}`}
               />
             </div>
           </div>
@@ -231,13 +234,11 @@ export function DashboardPage() {
                   left={<WithOwner who={b.bill.responsible}>{c ? <CategoryIcon icon={c.icon} color={c.color} size={38} /> : <span className="h-[38px] w-[38px]" />}</WithOwner>}
                   title={b.bill.name}
                   subtitle={
-                    <span className="inline-flex items-center gap-1.5">
-                      <span className={cx(b.overdue && 'font-semibold text-expense')}>
-                        {b.overdue ? 'Venceu' : 'Vence'} {fmtDate(b.dueDate)}
-                      </span>
-                      · <PersonTag who={b.bill.responsible} />
+                    <span className={cx(b.overdue && 'font-semibold text-expense')}>
+                      {b.overdue ? 'Venceu em' : 'Vence em'} {fmtDate(b.dueDate).slice(0, 5)}
                     </span>
                   }
+                  footer={<PersonTag who={b.bill.responsible} />}
                   right={
                     <div className="flex items-center gap-2">
                       <Money cents={b.amountCents} className="text-[15px] font-semibold text-slate-900 dark:text-white" />
@@ -297,7 +298,8 @@ export function DashboardPage() {
                   onClick={() => openExpense(e.id)}
                   left={<WithOwner who={e.responsible}>{c ? <CategoryIcon icon={c.icon} color={c.color} size={38} /> : <span className="h-[38px] w-[38px]" />}</WithOwner>}
                   title={e.description || c?.name || 'Gasto'}
-                  subtitle={`${fmtDate(e.date)} · ${card ? card.name : PAYMENT_LABEL[e.method]}${e.installments > 1 ? ` · ${e.installments}x` : ''}`}
+                  subtitle={`Compra em ${fmtDate(e.date).slice(0, 5)} · ${card ? card.name : PAYMENT_LABEL[e.method]}${e.installments > 1 ? ` · ${e.installments}x` : ''}`}
+                  footer={<PersonTag who={e.responsible} />}
                   right={<Money cents={-e.amountCents} className="text-[15px] font-semibold text-slate-900 dark:text-white" />}
                 />
               </div>
@@ -319,14 +321,17 @@ function Tile({ icon: Icon, color, label }: { icon: typeof Wallet; color: string
     </div>
   );
 }
-function SpendTile({ dot, label, value }: { dot: string; label: string; value: number }) {
+function SpendTile({ dot, label, value, note }: { dot: string; label: string; value: number; note?: string }) {
   return (
-    <div className="min-w-0 rounded-2xl bg-slate-50 p-3 dark:bg-ink-900">
-      <span className="flex items-center gap-1.5 text-[12px] font-medium text-slate-500 dark:text-slate-400">
-        <span className={cx('h-2 w-2 shrink-0 rounded-full', dot)} />
-        {label}
-      </span>
-      <span className="mt-1 block text-[17px] font-semibold tabular-nums text-slate-900 dark:text-white">{brl(value)}</span>
+    <div className="min-w-0">
+      <div className="rounded-2xl bg-slate-50 p-3 dark:bg-ink-900">
+        <span className="flex items-center gap-1.5 text-[12px] font-medium text-slate-500 dark:text-slate-400">
+          <span className={cx('h-2 w-2 shrink-0 rounded-full', dot)} />
+          {label}
+        </span>
+        <span className="mt-1 block text-[17px] font-semibold tabular-nums text-slate-900 dark:text-white">{brl(value)}</span>
+      </div>
+      {note && <p className="mt-1.5 px-1 text-[12px] leading-snug text-slate-500 dark:text-slate-400">{note}</p>}
     </div>
   );
 }

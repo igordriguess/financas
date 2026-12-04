@@ -89,21 +89,17 @@ export function BillsPage() {
             className="flex-1"
             onClick={() => setSelected(l)}
             left={<WithOwner who={l.bill.responsible}>{c ? <CategoryIcon icon={c.icon} color={c.color} size={40} /> : <span className="h-10 w-10" />}</WithOwner>}
-            title={l.bill.name}
-            subtitle={
-              <span className="inline-flex items-center gap-1.5">
-                <span className={cx(l.overdue && 'font-semibold text-expense')}>{l.paid ? `Paga em ${fmtDate(l.paidAt)}` : `${l.overdue ? 'Venceu' : 'Vence'} ${fmtDate(l.dueDate)}`}</span>
-                <span className="text-slate-300 dark:text-slate-600">·</span>
+            title={
+              <>
+                {l.bill.name}
+                {l.total && l.total > 1 && <span className="ml-1.5 text-[13px] font-normal text-slate-500 dark:text-slate-400">{l.index}/{l.total}</span>}
+              </>
+            }
+            subtitle={<span className={cx(l.overdue && 'font-semibold text-expense')}>{l.paid ? `Paga em ${fmtDate(l.paidAt).slice(0, 5)}` : `${l.overdue ? 'Venceu em' : 'Vence em'} ${fmtDate(l.dueDate).slice(0, 5)}`}</span>}
+            footer={
+              <span className="inline-flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
                 <PersonTag who={l.bill.responsible} />
                 {l.bill.cardId && <CardTag cardId={l.bill.cardId} />}
-                {l.total && l.total > 1 && (
-                  <>
-                    <span className="text-slate-300 dark:text-slate-600">·</span>
-                    <span>
-                      {l.index}/{l.total}
-                    </span>
-                  </>
-                )}
               </span>
             }
             right={<Money cents={l.amountCents} className={cx('text-[15px] font-semibold', l.paid ? 'text-slate-400 line-through decoration-slate-300' : 'text-slate-900 dark:text-white')} />}
@@ -349,14 +345,13 @@ export function BillsPage() {
                       title={b.name}
                       subtitle={
                         <span className="inline-flex items-center gap-1.5">
-                          <PersonTag who={b.responsible} />
-                          {b.cardId && <CardTag cardId={b.cardId} />}
-                          <span className="text-slate-300 dark:text-slate-600">·</span>
                           <span>
-                            {b.frequency !== 'monthly' && `${FREQUENCY_LABEL[b.frequency]} · `}dia {v?.dueDay} · {recurrenceText(b)}
+                            Vence no dia {v?.dueDay}{b.frequency !== 'monthly' ? ` · ${FREQUENCY_LABEL[b.frequency]}` : ''} · {recurrenceText(b)}
                           </span>
+                          {b.cardId && <CardTag cardId={b.cardId} />}
                         </span>
                       }
+                      footer={<PersonTag who={b.responsible} />}
                       right={
                         <div className="flex flex-col items-end gap-1">
                           <Money cents={v?.amountCents ?? 0} className="text-[15px] font-semibold text-slate-900 dark:text-white" />
