@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { CalendarClock, Check, ChevronRight, CircleSlash, CreditCard, Undo2, History, Pause, Pencil, Play, Plus, SearchX, Trash2 } from 'lucide-react';
 import { useStore } from '../store/useStore';
-import { billCountBetween, billEndMonth, billLine, billLines, billVersionAt, isPausedNow, type BillLine } from '../domain/finance';
+import { billCountBetween, billEndMonth, billLine, billLines, isPausedNow, latestBillVersion, type BillLine } from '../domain/finance';
 import { FREQUENCY_LABEL, FREQUENCY_MONTHS, PERSON_LABEL, RESPONSIBLES, type Bill, type Frequency, type Responsible } from '../domain/types';
 import { brl } from '../lib/money';
 import { addMonths, currentMonth, fmtDate, monthLabel, monthRange, type Month } from '../lib/months';
@@ -69,7 +69,7 @@ export function BillsPage() {
   const allBills = data.bills
     .filter((b) => !b.archivedAt && matches(b))
     .filter((b) => regStatus === 'all' || billStatus(b).label === regStatus)
-    .map((b) => ({ b, v: billVersionAt(data.billVersions, b.id, currentMonth()) }))
+    .map((b) => ({ b, v: latestBillVersion(data.billVersions, b.id) }))
     .sort((x, y) => (sort === 'amount' ? (y.v?.amountCents ?? 0) - (x.v?.amountCents ?? 0) : sort === 'due' ? (x.v?.dueDay ?? 0) - (y.v?.dueDay ?? 0) || x.b.name.localeCompare(y.b.name) : x.b.name.localeCompare(y.b.name)));
 
   const clear = () => {
@@ -651,7 +651,8 @@ export function BillDetailPage() {
   const paused = isPausedNow(bill, cm);
   const end = billEndMonth(bill);
   const ended = !!end && end < cm;
-  const v = billVersionAt(data.billVersions, bill.id, cm);
+  /** Mostra sempre o valor mais recente, não o do mês atual (que pode já ter sido pago com o valor antigo). */
+  const v = latestBillVersion(data.billVersions, bill.id);
   const paidTotal = history.filter((h) => h.line?.paid).reduce((a, h) => a + (h.line?.amountCents ?? 0), 0);
 
   async function remove() {
@@ -673,6 +674,7 @@ export function BillDetailPage() {
             <p className="flex flex-wrap items-center gap-x-1.5 text-[13px] text-slate-500">
               {FREQUENCY_LABEL[bill.frequency]} · vence dia {v?.dueDay} · <PersonTag who={bill.responsible} />
             </p>
+            {v && v.fromMonth > cm && <p className="text-[12px] text-slate-500">valor a partir de {monthLabel(v.fromMonth)}</p>}
           </div>
           <Badge tone={st.tone}>{st.label}</Badge>
         </div>

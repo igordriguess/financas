@@ -87,7 +87,7 @@ export function ReportsPage() {
         // Mês sem nenhum dado: não exibimos zero (não inventar valores).
         const empty = s.income === 0 && s.outflows === 0 && s.benefitSpent === 0;
         const v = (x: number) => (empty ? null : x);
-        return { m, label: monthShort(m), income: v(s.income), outflows: v(s.outflows), fixed: v(s.fixed), cash: v(s.cashSpent), credit: v(s.creditInvoices) };
+        return { m, label: monthShort(m), income: v(s.income), outflows: v(s.fixed + s.cashSpent), fixed: v(s.fixed), cash: v(s.cashSpent), credit: v(s.creditInvoices) };
       }),
     [data, month],
   );
@@ -111,7 +111,7 @@ export function ReportsPage() {
       <MonthSwitcher min={REPORTS_START} />
 
       <div className="mt-5 grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <ChartCard title="Receitas × despesas" subtitle={`Desde ${monthLabel(REPORTS_START)} · despesas = contas fixas + à vista + faturas`}>
+        <ChartCard title="Receitas × despesas" subtitle={`Desde ${monthLabel(REPORTS_START)} · despesas = contas fixas + à vista`}>
           <Legend items={[{ color: c.s1, label: 'Receitas' }, { color: c.s2, label: 'Despesas' }]} />
           <div className="h-52">
             <ResponsiveContainer>

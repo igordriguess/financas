@@ -350,6 +350,11 @@ export function billVersionAt(versions: BillVersion[], billId: string, m: Month)
   return cur;
 }
 
+/** Valor mais recente da conta (última alteração), mesmo que só valha a partir de um mês futuro. */
+export function latestBillVersion(versions: BillVersion[], billId: string): BillVersion | null {
+  return billVersionAt(versions, billId, '9999-12' as Month);
+}
+
 export interface BillLine {
   bill: Bill;
   month: Month;

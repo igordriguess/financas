@@ -1,8 +1,8 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowDownRight, ArrowUpRight, Calendar1, CalendarClock, CalendarRange, Check, CreditCard, Gift, Info, PiggyBank, Receipt, TrendingUp, Wallet } from 'lucide-react';
+import { ArrowDownRight, ArrowUpRight, CalendarClock, Check, CreditCard, Gift, Info, PiggyBank, Receipt, TrendingUp, Wallet } from 'lucide-react';
 import { useStore } from '../store/useStore';
-import { benefitBalance, billLines, creditUsage, dailyAllowance, forecast, futureInstallments, monthSummary, openingBalance, reserveBalance, spendingBases } from '../domain/finance';
+import { benefitBalance, billLines, creditUsage, forecast, futureInstallments, monthSummary, openingBalance, reserveBalance } from '../domain/finance';
 import { PAYMENT_LABEL, PERSON_LABEL } from '../domain/types';
 import { brl } from '../lib/money';
 import { useGreeting } from '../lib/greeting';
@@ -39,15 +39,8 @@ export function DashboardPage() {
   /** No mês atual o saldo principal é o real (sobra anterior + recebido − pago); nos demais, o saldo do mês. */
   const mainBalance = isCurrent ? opening + s.actualBalance : s.balance;
   const projected = opening + s.balance;
-  const nextMonthFloor = useStore((st) => st.nextMonthFloorCents);
-  /** Crédito vira no fechamento das faturas (dia 1); débito só no dia do pagamento. */
-  const bases = useMemo(() => spendingBases(data), [data]);
-  const daily = dailyAllowance(bases.debit, bases.nextProjected, nextMonthFloor);
-  const dailyTotal = daily.debitPerDay + daily.creditPerDay;
-  const weeklyTotal = daily.debitPerWeek + daily.creditPerWeek;
-  const [period, setPeriod] = useState<'day' | 'week'>('day');
-  const isDay = period === 'day';
-  const tone = s.committedPct >= 100 ? 'red' : s.committedPct >= 85 ? 'amber' : 'green';
+  /** Despesas do mês no início: só contas fixas e gastos à vista; crédito e parcelado ficam para a fatura do mês seguinte. */
+  const monthSpent = s.fixed + s.cashSpent;
 
   return (
     <div className="animate-fade-in">
@@ -80,19 +73,6 @@ export function DashboardPage() {
           </div>
         )}
 
-        <div className="mt-3">
-          <div className="mb-1.5 flex justify-between text-[12px] font-medium text-white/85">
-            <span>Renda comprometida em:</span>
-            <span>{s.income > 0 ? `${s.committedPct}%` : '—'}</span>
-          </div>
-          <div className="h-2 overflow-hidden rounded-full bg-white/20">
-            <div
-              className={cx('h-full rounded-full transition-all duration-700', tone === 'red' ? 'bg-red-300' : tone === 'amber' ? 'bg-amber-300' : 'bg-emerald-300')}
-              style={{ width: `${Math.min(100, s.committedPct)}%` }}
-            />
-          </div>
-        </div>
-
         <div className="mt-4 grid grid-cols-2 gap-2.5">
           <Link to="/receitas" className="min-w-0 rounded-2xl bg-white/[0.13] p-3 ring-1 ring-white/15 press:bg-white/20">
             <span className="flex items-center gap-1 text-[12px] font-medium text-white/80">
@@ -104,63 +84,29 @@ export function DashboardPage() {
             <span className="flex items-center gap-1 text-[12px] font-medium text-white/80">
               <ArrowDownRight size={14} className="text-red-300" /> Despesas
             </span>
-            <span className="mt-0.5 block break-words text-[17px] font-bold tabular-nums">{brl(s.outflows)}</span>
+            <span className="mt-0.5 block break-words text-[17px] font-bold tabular-nums">{brl(monthSpent)}</span>
           </Link>
         </div>
       </section>
 
       <Card className="mt-5 overflow-hidden">
-        {isCurrent && (
-          <div className="border-b border-slate-100 p-5 dark:border-ink-700">
-            <div className="flex items-center justify-between gap-3">
-              <span className="text-[15px] font-semibold text-slate-900 dark:text-white">Pode gastar</span>
-              <div role="tablist" aria-label="Período" className="flex shrink-0 rounded-[10px] bg-slate-100 p-0.5 dark:bg-ink-900">
-                {(['day', 'week'] as const).map((p) => {
-                  const Icon = p === 'day' ? Calendar1 : CalendarRange;
-                  const label = p === 'day' ? 'Por dia' : 'Próximos 7 dias';
-                  return (
-                    <button
-                      key={p}
-                      role="tab"
-                      aria-selected={period === p}
-                      aria-label={label}
-                      title={label}
-                      onClick={() => setPeriod(p)}
-                      className={cx(
-                        'flex h-8 w-11 items-center justify-center rounded-lg transition',
-                        period === p ? 'bg-white text-brand-500 shadow-sm dark:bg-ink-700 dark:text-white' : 'text-slate-400 dark:text-slate-500',
-                      )}
-                    >
-                      <Icon size={18} />
-                    </button>
-                  );
-                })}
-              </div>
+        {/* "Pode gastar" saiu do início; o bloco continua em components/SpendingAllowance.tsx. */}
+        <Link to="/proximo-mes" className="block border-b border-slate-100 p-5 press:bg-slate-50 dark:border-ink-700 dark:press:bg-ink-700">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <span className="text-[15px] font-semibold text-slate-900 dark:text-white">Saldo previsto para {monthLabel(next.month)}</span>
+              <Money cents={next.projectedBalance} tone="auto" className="mt-2 block text-[34px] font-bold leading-none tracking-tight" />
             </div>
-            <p className="mt-2 flex items-baseline gap-1.5">
-              <span className="text-[34px] font-bold leading-none tracking-tight tabular-nums text-slate-900 dark:text-white">{brl(isDay ? dailyTotal : weeklyTotal)}</span>
-              <span className="text-[15px] font-medium text-slate-500 dark:text-slate-400">{isDay ? 'por dia' : 'em 7 dias'}</span>
-            </p>
-            <div className="mt-4 grid grid-cols-2 gap-2.5">
-              <SpendTile
-                dot="bg-income"
-                label="Débito"
-                value={isDay ? daily.debitPerDay : daily.debitPerWeek}
-                note={`${daily.days} ${daily.days === 1 ? 'dia' : 'dias'} até o pagamento em ${fmtDate(daily.payday).slice(0, 5)}`}
-              />
-              <SpendTile
-                dot="bg-brand-500"
-                label="Crédito"
-                value={isDay ? daily.creditPerDay : daily.creditPerWeek}
-                note={`${daily.creditDays} ${daily.creditDays === 1 ? 'dia' : 'dias'} até o fechamento em ${fmtDate(daily.closing).slice(0, 5)}`}
-              />
-            </div>
+            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-brand-50 text-brand-500 dark:bg-brand-500/15">
+              <TrendingUp size={22} />
+            </span>
           </div>
-        )}
+          <p className="mt-2 text-[12px] text-slate-500 dark:text-slate-400">Receitas menos contas e faturas do mês, antes dos gastos variáveis</p>
+        </Link>
         <div className="grid grid-cols-3 gap-2 px-4 py-3 text-[12px]">
           <Breakdown label="Contas fixas" value={s.fixed} to="/contas" />
-          <Breakdown label="À vista" value={s.cashSpent} to="/despesas" />
           <Breakdown label="Faturas" value={s.creditInvoices} to="/cartoes" />
+          <Breakdown label="Receita prevista" value={next.income} to="/receitas" tone="in" />
         </div>
         {s.incomeMissing && (
           <Link to="/receitas" className="flex items-center gap-2 border-t border-slate-100 bg-amber-50 px-4 py-3 text-[13px] font-medium text-amber-800 dark:border-ink-700 dark:bg-amber-500/10 dark:text-amber-200">
@@ -174,14 +120,6 @@ export function DashboardPage() {
         <Card className="p-5" onClick={() => nav('/reserva')}>
           <Tile icon={PiggyBank} color="text-emerald-600 bg-emerald-50 dark:bg-emerald-500/15" label="Reserva" />
           <Money cents={reserve} tone="auto" className="mt-2 block text-2xl font-bold" />
-          {s.reserveIn > 0 || s.reserveOut > 0 ? (
-            <div className="mt-2 space-y-1.5 text-[13px]">
-              {s.reserveIn > 0 && <Row label={`Guardado do saldo em ${monthLabel(month)}`} value={s.reserveIn} />}
-              {s.reserveOut > 0 && <Row label={`Devolvido ao saldo em ${monthLabel(month)}`} value={s.reserveOut} />}
-            </div>
-          ) : (
-            <p className="mt-1 text-[12px] text-slate-500">Dinheiro guardado — não entra no disponível do mês.</p>
-          )}
         </Card>
         <Card className="p-4" onClick={() => nav('/cartoes?tab=benefit')}>
           <Tile icon={Gift} color="text-orange-600 bg-orange-50 dark:bg-orange-500/15" label="Benefícios" />
@@ -263,26 +201,6 @@ export function DashboardPage() {
         )}
       </Card>
 
-      {/* Próximo mês */}
-      <SectionTitle>Próximo mês</SectionTitle>
-      <Card onClick={() => nav('/proximo-mes')} className="p-4">
-        <div className="flex items-center justify-between">
-          <div>
-            <p className="text-[13px] text-slate-500">Saldo projetado para {monthLabel(next.month)}</p>
-            <Money cents={next.projectedBalance} tone="auto" className="text-2xl font-bold" />
-            <p className="text-[12px] text-slate-500">antes das despesas variáveis</p>
-          </div>
-          <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-brand-50 text-brand-500 dark:bg-brand-500/15">
-            <TrendingUp size={22} />
-          </span>
-        </div>
-        <div className="mt-3 grid grid-cols-3 gap-2 text-[12px]">
-          <Mini label="Receitas" value={next.income} tone="in" />
-          <Mini label="Contas" value={next.fixed} tone="out" />
-          <Mini label="Cartões" value={next.installments} tone="out" />
-        </div>
-      </Card>
-
       {/* Últimos gastos */}
       <SectionTitle action={<Link to="/despesas" className="text-[13px] font-semibold text-brand-500">Ver todos</Link>}>Últimos gastos</SectionTitle>
       <Card>
@@ -321,20 +239,6 @@ function Tile({ icon: Icon, color, label }: { icon: typeof Wallet; color: string
     </div>
   );
 }
-function SpendTile({ dot, label, value, note }: { dot: string; label: string; value: number; note?: string }) {
-  return (
-    <div className="min-w-0">
-      <div className="rounded-2xl bg-slate-50 p-3 dark:bg-ink-900">
-        <span className="flex items-center gap-1.5 text-[12px] font-medium text-slate-500 dark:text-slate-400">
-          <span className={cx('h-2 w-2 shrink-0 rounded-full', dot)} />
-          {label}
-        </span>
-        <span className="mt-1 block text-[17px] font-semibold tabular-nums text-slate-900 dark:text-white">{brl(value)}</span>
-      </div>
-      {note && <p className="mt-1.5 px-1 text-[12px] leading-snug text-slate-500 dark:text-slate-400">{note}</p>}
-    </div>
-  );
-}
 function Row({ label, value, out }: { label: string; value: number; out?: boolean }) {
   return (
     <div className="flex justify-between gap-3">
@@ -343,20 +247,12 @@ function Row({ label, value, out }: { label: string; value: number; out?: boolea
     </div>
   );
 }
-function Breakdown({ label, value, to }: { label: string; value: number; to: string }) {
+function Breakdown({ label, value, to, tone = 'out' }: { label: string; value: number; to: string; tone?: 'in' | 'out' }) {
   return (
     <Link to={to} className="rounded-xl p-1 press:bg-slate-50 dark:press:bg-ink-700">
       <span className="block text-slate-500">{label}</span>
-      <span className="block font-semibold tabular-nums text-expense dark:text-expense-dark">{brl(value)}</span>
+      <span className={cx('block font-semibold tabular-nums', tone === 'in' ? 'text-income' : 'text-expense dark:text-expense-dark')}>{brl(value)}</span>
     </Link>
-  );
-}
-function Mini({ label, value, tone }: { label: string; value: number; tone?: 'in' | 'out' }) {
-  return (
-    <div className="rounded-xl bg-slate-50 p-2 dark:bg-ink-900">
-      <span className="block text-slate-500">{label}</span>
-      <span className={cx('block font-semibold tabular-nums', tone === 'out' ? 'text-expense dark:text-expense-dark' : tone === 'in' ? 'text-income' : 'text-slate-800 dark:text-slate-100')}>{brl(value)}</span>
-    </div>
   );
 }
 
